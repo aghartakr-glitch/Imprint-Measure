@@ -854,7 +854,11 @@ function runAuto(){
   if(S.aspectBad){toast('판형 비율이 이미지와 달라 측정을 멈췄습니다. 입력 카드의 경고에서 보정하세요');return}
   const m=buildMask(),mg=autoMargins(m);
   if(!mg){toast('본문을 찾지 못했습니다');return}
-  applyOv();pushUndo();S.g={t:mg.t,b:mg.b,l:mg.l,r:mg.r};guidesToInputs(true);
+  applyOv();pushUndo();S.g={t:mg.t,b:mg.b,l:mg.l,r:mg.r};
+  {const o=S.ovM||{},Rr=S.side==='R'; // 직접 정한 여백이 있으면 그 값을 쓴다 (측정값으로 되돌리지 않음)
+    if(o.mT!=null)S.g.t=o.mT;if(o.mB!=null)S.g.b=o.mB;
+    if(o.mIn!=null)S.g[Rr?'l':'r']=o.mIn;if(o.mOut!=null)S.g[Rr?'r':'l']=o.mOut}
+  guidesToInputs(true);
   S.colInfo=mg.colInfo||null;S.blockLh=mg.fallback?mg.blockLh:null;S.blockFs=mg.fallback?mg.blockFs:null;
   S.cands=mg.cands;S.bodyRows=mg.bodyRows;S.bodyB=mg.B;S.lineInfos=mg.lineInfos;S.selLine=null;S.roleBoxes=[];
   for(const id of ['subt','note','run','fs','pnSize'])if(!$(id).dataset.manual)setField(id,'',false); // 이전 지면의 자동값 제거
@@ -985,7 +989,9 @@ function pushUndo(){if(!S.img)return;S.undo.push(JSON.stringify(S.g));S.redo=[];
 const MKEYS=['mT','mB','mIn','mOut'];
 function curMargins(){const o={};for(const k of MKEYS)o[k]=getF(k);return o}
 // 한 쪽의 여백을 고치면 쪽 목록의 다른 모든 쪽에도 같은 값을 적용한다 (안·밖은 쪽 방향에 맞춰 좌우가 따로 환산된다)
+S.ovM={}; // 직접 정한 여백(상·하·안·밖). 안·밖은 쪽 방향과 무관한 값이라 홀수 쪽은 왼쪽이 안, 짝수 쪽은 오른쪽이 안으로 자동 환산된다
 function propagateMargins(keys){
+  for(const k of keys){const v=getF(k);if(v!=null)S.ovM[k]=v}
   if(S.pages.length<2||S.cur<0||!keys.length)return;let n=0;
   for(let i=0;i<S.pages.length;i++){if(i===S.cur)continue;const p=S.pages[i],R=p.side==='R';
     for(const k of keys){const v=getF(k);if(v==null)continue;p.vals[k]=v}
@@ -1456,7 +1462,7 @@ function updateRowCheck(){
 setInterval(updateRowCheck,1000);updateRowCheck();
 $('btnRecCopy').onclick=()=>copyText(REC.map(r=>outRow(r.row).join('\t')).join('\n'),`${REC.length}행 복사됨 (A:AL)`);
 $('btnRecClear').onclick=()=>{REC=[];saveRec();renderRec()};
-$('btnReset').onclick=()=>{S.ov={};S.pnBookManual=false;setManual([]);
+$('btnReset').onclick=()=>{S.ov={};S.ovM={};S.pnBookManual=false;setManual([]);
   document.querySelectorAll('aside input[type=text],aside input[type=number],aside textarea').forEach(e=>{e.value='';e.classList.remove('auto')});
   ['pnV','pnH'].forEach(i=>$(i).value='');$('gridN').value='';S.gVotes={};S.manualG=null;$('fmt').value='';$('preset').value='';$('bookInfo').textContent='';$('aspectWarn').textContent='';
   S.cols=[];S.cands=[];S.pn=null;S.ruler=[];$('rulerOut').innerHTML='';draw();toast('초기화됨')};
@@ -1893,6 +1899,7 @@ function fixOpeners(){
   if(mx<4)return 0;
   const full=S.pages.filter((p,i)=>cnt[i]>=0.8*mx),done=new Set();
   for(const[k,gk]of[['mT','t'],['mB','b']]){
+    if(S.ovM&&S.ovM[k]!=null)continue; // 직접 정한 값이 우선
     const vs=full.map(p=>p.vals[k]).filter(v=>v!=null).sort((a,b)=>a-b);if(!vs.length)continue;
     const med=vs[Math.floor((vs.length-1)/2)];
     S.pages.forEach((p,i)=>{const v=p.vals[k];if(v!=null&&Math.abs(v-med)<0.01)return;
@@ -2002,7 +2009,7 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   ai.dataset.fold='1';pdf.dataset.fold='1';
   const main=document.querySelector('main');main.insertBefore(aside,$('stage'));aside.id='asideL';
   const right=document.createElement('aside');right.id='asideR';main.appendChild(right);
-  [link,file,sheet].forEach(c=>aside.appendChild(c));[pages,cp,ai,pdf].forEach(c=>right.appendChild(c));
+  [link,file,sheet,ai].forEach(c=>aside.appendChild(c));[pages,cp,pdf].forEach(c=>right.appendChild(c));
   setInterval(()=>{const e=$('fmtEcho');if(e&&document.activeElement!==e)e.value=$('fmt').value||''},500);
   hint('순서: ① 책 링크 → ② 파일 열기 → ③ 자동 측정 후 값 확인(틀린 값은 "지정") → 오른쪽 ④ 복사');
 })();
