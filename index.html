@@ -854,7 +854,7 @@ function runAuto(){
   if(S.aspectBad){toast('판형 비율이 이미지와 달라 측정을 멈췄습니다. 입력 카드의 경고에서 보정하세요');return}
   const m=buildMask(),mg=autoMargins(m);
   if(!mg){toast('본문을 찾지 못했습니다');return}
-  applyOv();pushUndo();S.g={t:mg.t,b:mg.b,l:mg.l,r:mg.r};
+  applyOv();pushUndo();S.g={t:mg.t,b:mg.b,l:mg.l,r:mg.r};S.rawG={l:mg.l,r:mg.r};
   {const o=S.ovM||{},Rr=S.side==='R'; // 직접 정한 여백이 있으면 그 값을 쓴다 (측정값으로 되돌리지 않음)
     if(o.mT!=null)S.g.t=o.mT;if(o.mB!=null)S.g.b=o.mB;
     if(o.mIn!=null)S.g[Rr?'l':'r']=o.mIn;if(o.mOut!=null)S.g[Rr?'r':'l']=o.mOut}
@@ -990,8 +990,8 @@ const MKEYS=['mT','mB','mIn','mOut'];
 function curMargins(){const o={};for(const k of MKEYS)o[k]=getF(k);return o}
 // 한 쪽의 여백을 고치면 쪽 목록의 다른 모든 쪽에도 같은 값을 적용한다 (안·밖은 쪽 방향에 맞춰 좌우가 따로 환산된다)
 S.ovM={}; // 직접 정한 여백(상·하·안·밖). 안·밖은 쪽 방향과 무관한 값이라 홀수 쪽은 왼쪽이 안, 짝수 쪽은 오른쪽이 안으로 자동 환산된다
-function propagateMargins(keys){
-  for(const k of keys){const v=getF(k);if(v!=null)S.ovM[k]=v}
+function propagateMargins(keys,user){
+  if(user||S.userEdit)for(const k of keys){const v=getF(k);if(v!=null)S.ovM[k]=v}
   if(S.pages.length<2||S.cur<0||!keys.length)return;let n=0;
   for(let i=0;i<S.pages.length;i++){if(i===S.cur)continue;const p=S.pages[i],R=p.side==='R';
     for(const k of keys){const v=getF(k);if(v==null)continue;p.vals[k]=v}
@@ -1016,7 +1016,7 @@ window.addEventListener('keydown',e=>{
   else if(n==='l'&&dir[0])g.l=Math.max(0,g.l+dir[0]*st);
   else if(n==='r'&&dir[0])g.r=Math.max(0,g.r-dir[0]*st);
   else{S.undo.pop();return}
-  guidesToInputs(false);draw();
+  S.userEdit=true;guidesToInputs(false);S.userEdit=false;draw();
 });
 
 /* ---------- 가이드 ↔ 입력 ---------- */
@@ -1031,7 +1031,7 @@ function inputsToGuides(){
   const t=v('mT',S.g.t),b=v('mB',S.g.b),i=v('mIn',R?S.g.l:S.g.r),o=v('mOut',R?S.g.r:S.g.l);
   S.g={t,b,l:R?i:o,r:R?o:i};
 }
-['mT','mB','mIn','mOut'].forEach(id=>$(id).addEventListener('input',()=>{$(id).classList.remove('auto');inputsToGuides();draw();propagateMargins([id])}));
+['mT','mB','mIn','mOut'].forEach(id=>$(id).addEventListener('input',()=>{$(id).classList.remove('auto');inputsToGuides();draw();propagateMargins([id],true)}));
 ['cols','gutter','fs','lh','track','subt','run','note','pnSize','pnLX','pnLY','pnRX','pnRY'].forEach(id=>$(id).addEventListener('input',()=>{$(id).classList.remove('auto');if($(id).value==='')delete $(id).dataset.manual;else $(id).dataset.manual='1';if(OVK.includes(id))ovSet(id)}));
 // 한 책은 쪽이 달라도 같은 값: 사용자가 직접 정한 값은 책 전체에 적용한다 (쪽을 넘겨도, 자동 측정을 다시 해도 유지)
 const OVK=['fs','lh','track','subt','run','note','pnSize'];S.ov={};
@@ -1202,7 +1202,7 @@ window.addEventListener('mousemove',e=>{
       const sn=(key,v)=>{if(e.altKey||!S.lineInfos)return v;let best=v,bd=1.0;
         for(const L of S.lineInfos){if(L.role==='edge'||L.role==='rule')continue;const c=key==='t'?L.y0:key==='b'?L.y1:key==='l'?L.x0:L.x1,dd=Math.abs(c-v);if(dd<bd){bd=dd;best=c}}return best};
       if(n==='t')S.g.t=Math.max(0,sn('t',mm.y));if(n==='b')S.g.b=Math.max(0,EH()-sn('b',mm.y));if(n==='l')S.g.l=Math.max(0,sn('l',mm.x));if(n==='r')S.g.r=Math.max(0,EW()-sn('r',mm.x));
-      guidesToInputs(false);draw()}
+      S.userEdit=true;guidesToInputs(false);S.userEdit=false;draw()}
     else{d.x1=p.x;d.y1=p.y;draw()}
   }else if(e.target===cv&&S.mode==='guide'&&!S.space){
     const h=hitTest(ip(e)),key=h?h.type+(h.name||''):'',gn=h&&h.type==='guide'?h.name:null,bx=h&&h.type==='box'?h.box:null;
@@ -1744,10 +1744,10 @@ function thumbOf(){
 function snapshot(name,inc){
   const vals={};for(const[k]of AGG_KEYS)vals[k]=getF(k);
   const pdfPg=S.pdf&&!S.halfImg?S.pdfPageNo:null;
-  return {name,inc:inc!==false,halfImg:!!S.halfImg,thumb:thumbOf(),img:pdfPg?null:S.img,doc:pdfPg?S.pdf:null,pdfPage:pdfPg,iw:S.iw,ih:S.ih,page:{...S.page},side:S.side,crop:S.crop,
+  return {name,inc:inc!==false,halfImg:!!S.halfImg,thumb:thumbOf(),img:pdfPg?null:S.img,doc:pdfPg?S.pdf:null,pdfPage:pdfPg,iw:S.iw,ih:S.ih,page:{...S.page},side:S.side,rawG:S.rawG,crop:S.crop,
     manual:['subt','note','run','fs','pnSize'].filter(id=>$(id).dataset.manual),fmt:$('fmt').value,g:{...S.g},vals,cands:S.cands,cols:S.cols,roleBoxes:S.roleBoxes,lineInfos:S.lineInfos,bodyRows:S.bodyRows,bodyB:S.bodyB};
 }
-function saveIfCur(){if(S.cur<0||!S.img||!S.pages[S.cur])return;const o=S.pages[S.cur];S.pages[S.cur]=snapshot(o.name,o.inc)}
+function saveIfCur(){if(S.cur<0||!S.img||!S.pages[S.cur])return;const o=S.pages[S.cur];S.pages[S.cur]=Object.assign(snapshot(o.name,o.inc),{sideManual:o.sideManual})}
 function addCurrentNew(name){if(!S.img)return;saveIfCur();S.pages.push(snapshot(name,true));S.cur=S.pages.length-1;renderPages()}
 async function openPage(i){
   saveIfCur();const e=S.pages[i];if(!e)return;
@@ -1761,7 +1761,7 @@ async function openPage(i){
   setManual(e.manual);applyOv();
   {const g=bookGrid();if(g){setField('cols',g.n,true);setField('gutter',g.n>1&&g.G!=null?g.G:'',g.n>1&&S.manualG==null)}}
   for(const id of ['mT','mB','mIn','mOut'])$(id).placeholder=unmeasurable(id)?'측정 안 함':'';
-  S.g={...e.g};S.cands=e.cands||[];S.cols=e.cols||[];S.roleBoxes=e.roleBoxes||[];S.lineInfos=e.lineInfos||null;S.bodyRows=e.bodyRows||null;S.bodyB=e.bodyB;S.selLine=null;S.pn=null;
+  S.g={...e.g};S.rawG=e.rawG;S.cands=e.cands||[];S.cols=e.cols||[];S.roleBoxes=e.roleBoxes||[];S.lineInfos=e.lineInfos||null;S.bodyRows=e.bodyRows||null;S.bodyB=e.bodyB;S.selLine=null;S.pn=null;
   S.mPrev=curMargins();
   layout();checkAspect();draw();renderPages();hint(`쪽 목록 ${i+1}번을 열었습니다. 고치고 나면 "이 쪽을 목록에 저장"(또는 다른 쪽을 열면 자동 저장).`);
 }
@@ -1778,8 +1778,8 @@ function renderPages(){
     const th=document.createElement('img');th.src=p.thumb||'';th.style.cssText='height:34px;border:1px solid var(--line);border-radius:2px;background:#fff;cursor:pointer';th.onclick=()=>openPage(i);
     const nm=document.createElement('button');nm.className='sm'+(i===S.cur?' on':'');nm.textContent=`${i+1}. ${p.name}`;nm.style.cssText='flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';nm.onclick=()=>openPage(i);
     const sd=document.createElement('select');sd.style.width='64px';sd.innerHTML='<option value="R">오른쪽</option><option value="L">왼쪽</option>';sd.value=p.side;
-    sd.onchange=()=>{const v=sd.value;
-      if(i===S.cur){setSideUI(v);guidesToInputs(false);saveIfCur()}
+    sd.onchange=()=>{const v=sd.value;p.sideManual=true;
+      if(i===S.cur){setSideUI(v);S.noProp=true;guidesToInputs(false);S.noProp=false;saveIfCur()}
       else{p.side=v;const t=p.vals.mIn;p.vals.mIn=p.vals.mOut;p.vals.mOut=t}
       renderPages()};
     const del=document.createElement('button');del.className='sm';del.textContent='×';del.onclick=()=>{S.pages.splice(i,1);if(i<S.cur)S.cur--;else if(i===S.cur)S.cur=-1;renderPages()};
@@ -1887,14 +1887,63 @@ async function batchImages(files){
 
 /* ---------- 입력 이벤트 ---------- */
 $('btnFile').onclick=()=>$('file').click();
-$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();if(fixOpeners())hint(`상·하 여백은 글이 많은 쪽(${S.fullPages}쪽) 기준으로 모든 쪽에 맞췄습니다.`)}};$('btnRetypo').onclick=retypo;
+$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();if(fixOpeners()||S.sidesFixed)hint(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음(본문 치우침·쪽번호 위치 기준) · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다.`)}};$('btnRetypo').onclick=retypo;
 const wrap=$('wrap');
 ['dragenter','dragover'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.add('drag')}));
 ['dragleave','drop'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.remove('drag')}));
+// 쪽의 왼쪽/오른쪽(짝·홀)을 지면에서 알아낸다.
+// ① 본문이 한쪽으로 치우친 방향이 같은 쪽끼리는 같은 종류의 쪽이다 (오른쪽 쪽과 왼쪽 쪽은 좌우가 거울상).
+// ② 쪽번호는 보통 바깥쪽에 있으므로, 쪽번호가 오른쪽에 있는 쪽이 오른쪽 쪽이다 (두 종류 중 어느 쪽이 오른쪽인지 정하는 단서).
+// 직접 바꾼 쪽은 건드리지 않는다.
+function setPageSide(i,s){
+  const p=S.pages[i],o=S.ovM||{},raw=p.rawG||p.g;
+  let l=raw.l,r=raw.r;
+  if(s==='R'){if(o.mIn!=null)l=o.mIn;if(o.mOut!=null)r=o.mOut}else{if(o.mOut!=null)l=o.mOut;if(o.mIn!=null)r=o.mIn}
+  p.side=s;p.g={...p.g,l,r};
+  p.vals.mIn=rnd(s==='R'?l:r);p.vals.mOut=rnd(s==='R'?r:l);
+  if(i===S.cur){setSideUI(s);S.g={...S.g,l,r};guidesToInputs(true);draw()}
+}
+function fixSides(){
+  if(S.pages.length<2)return 0;
+  const W=S.W;
+  const inf=S.pages.map(p=>{const raw=p.rawG,nb=(p.lineInfos||[]).filter(l=>l.role==='body').length;
+    const d=raw&&raw.l!=null&&raw.r!=null&&nb>=6?raw.l-raw.r:null;
+    const pn=(p.cands||[]).find(c=>c.kind==='pn'),pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
+    return {d,pr,man:!!p.sideManual}});
+  const A=[],B=[];inf.forEach((x,i)=>{if(x.d==null||Math.abs(x.d)<=2)return;(x.d>0?A:B).push(i)});
+  if(!A.length||!B.length)return 0;
+  let vote=0;
+  for(const i of A){if(inf[i].pr==='R')vote++;else if(inf[i].pr==='L')vote--}
+  for(const i of B){if(inf[i].pr==='L')vote++;else if(inf[i].pr==='R')vote--}
+  let aSide;
+  if(vote>0)aSide='R';else if(vote<0)aSide='L';
+  else{const keep=A.filter(i=>S.pages[i].side==='R').length+B.filter(i=>S.pages[i].side==='L').length;aSide=keep*2>=A.length+B.length?'R':'L'}
+  const bSide=aSide==='R'?'L':'R',want=new Map();
+  A.forEach(i=>want.set(i,aSide));B.forEach(i=>want.set(i,bSide));
+  if(vote!==0)inf.forEach((x,i)=>{if(!want.has(i)&&x.pr)want.set(i,x.pr)}); // 글이 적은 쪽(도판 쪽)은 쪽번호가 있는 쪽이 바깥
+  // 본문이 충분한 쪽들의 안·밖 중앙값 = 책의 기준
+  const med=a=>{a=a.filter(v=>v!=null).sort((x,y)=>x-y);return a.length?a[a.length>>1]:null};
+  const ins=[],outs=[];
+  for(const i of A){const r=S.pages[i].rawG;ins.push(aSide==='R'?r.l:r.r);outs.push(aSide==='R'?r.r:r.l)}
+  for(const i of B){const r=S.pages[i].rawG;ins.push(bSide==='R'?r.l:r.r);outs.push(bSide==='R'?r.r:r.l)}
+  const mi=med(ins),mo=med(outs);
+  // 글이 적거나 판단 못 한 쪽: 지면에 잡힌 좌우가 어느 쪽 배치에 더 가까운지로 정한다
+  if(mi!=null&&mo!=null)inf.forEach((x,i)=>{if(want.has(i)||x.man)return;const r=S.pages[i].rawG;
+    if(!r||r.l==null||r.l+r.r<5)return;
+    const dR=Math.abs(r.l-mi)+Math.abs(r.r-mo),dL=Math.abs(r.l-mo)+Math.abs(r.r-mi);
+    if(Math.abs(dR-dL)>4)want.set(i,dR<dL?'R':'L')});
+  let n=0;for(const[i,s]of want){if(inf[i].man||S.pages[i].side===s)continue;setPageSide(i,s);n++}
+  // 도판 등으로 좌우가 엉터리로 잡힌 쪽(전면 이미지 등)은 책 기준 안·밖을 쓴다
+  if(mi!=null&&mo!=null)S.pages.forEach((p,i)=>{const r=p.rawG;if(!r||inf[i].man||(r.l+r.r)>=5)return;
+    const o=S.ovM||{},Rr=p.side==='R',vi=o.mIn!=null?o.mIn:mi,vo=o.mOut!=null?o.mOut:mo,l=Rr?vi:vo,rr=Rr?vo:vi;
+    p.g={...p.g,l,r:rr};p.vals.mIn=rnd(vi);p.vals.mOut=rnd(vo);
+    if(i===S.cur){S.g={...S.g,l,r:rr};guidesToInputs(true);draw()}n++});
+  return n;
+}
 // 상·하 여백은 글이 가장 많은 쪽(본문 줄 수가 최대의 80% 이상인 쪽)들의 중앙값이 책 전체의 기준이다.
 // 장 시작 쪽·글이 적은 쪽·마지막 쪽은 이 값을 따른다. (안·밖 여백은 쪽마다 대칭이므로 그대로 둔다)
 function fixOpeners(){
-  if(S.pages.length<2)return 0;saveIfCur();
+  if(S.pages.length<2)return 0;saveIfCur();S.sidesFixed=fixSides();
   const cnt=S.pages.map(p=>(p.lineInfos||[]).filter(l=>l.role==='body').length),mx=Math.max(...cnt);
   if(mx<4)return 0;
   const full=S.pages.filter((p,i)=>cnt[i]>=0.8*mx),done=new Set();
@@ -1916,7 +1965,7 @@ async function openFiles(fs){
   if(fs.length>1&&fs.every(f=>!/pdf/i.test(f.type+f.name))){
     fs.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     const start=S.pages.length;await batchImages(fs);const nop=fixOpeners();if(S.pages.length>start)await openPage(start);
-    if(nop)toast(`상·하 여백을 글이 많은 쪽 기준으로 ${nop}쪽에 맞췄습니다`);
+    if(nop||S.sidesFixed)toast(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음 · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다`);
   }else loadFile(fs[0]);
 }
 wrap.addEventListener('drop',e=>openFiles(e.dataTransfer.files));
