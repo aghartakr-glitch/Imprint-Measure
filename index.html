@@ -227,7 +227,7 @@ function ppm(){
   return {x:S.page.w/S.W,y:S.page.h/S.H}}
 function EW(){return S.crop==='h'?S.page.w/ppm().x:S.W}  // 이미지가 실제로 덮는 가로(mm)
 function EH(){return S.crop==='v'?S.page.h/ppm().y:S.H}  // 이미지가 실제로 덮는 세로(mm)
-const unmeasurable=id=>(S.crop==='v'&&(id==='mT'||id==='mB'))||(S.crop==='h'&&(id==='mIn'||id==='mOut'))
+const unmeasurable=id=>false
 function parseFmt(t){const m=String(t).match(/(\d+(?:[.,]\d+)?)\s*[x×X*]\s*(\d+(?:[.,]\d+)?)/);return m?[num(m[1]),num(m[2])]:null}
 function hint(t){$('hint').textContent=t||''}
 const SZ_TXT='글자 한 줄을 네모로 감싸세요. 글자 높이로 pt를 잽니다. (Esc = 취소)';
@@ -284,7 +284,7 @@ function checkAspect(){
   const box=$('aspectWarn');box.innerHTML='';S.aspectBad=false;
   if(!S.img)return;
   if(S.crop){const t=document.createElement('div');t.style.color='var(--mute)';
-    t.textContent=S.crop==='v'?`잘린 이미지 모드: 가로 ${fmtN(S.W)}mm 기준 축척(${ppm().x.toFixed(2)}px/mm). 상·하 여백은 측정하지 않습니다.`:`잘린 이미지 모드: 세로 ${fmtN(S.H)}mm 기준 축척(${ppm().x.toFixed(2)}px/mm). 안·밖 여백은 측정하지 않습니다.`;
+    t.textContent=S.crop==='v'?`잘린 이미지 모드: 가로 ${fmtN(S.W)}mm 기준 축척(${ppm().x.toFixed(2)}px/mm). 상·하·안·밖 모두 잽니다 — 사진 가장자리를 재단선으로 보므로, 실제 재단선과 다르면 주황 선을 직접 맞추세요.`:`잘린 이미지 모드: 세로 ${fmtN(S.H)}mm 기준 축척(${ppm().x.toFixed(2)}px/mm). 상·하·안·밖 모두 잽니다 — 사진 가장자리를 재단선으로 보므로, 실제 재단선과 다르면 주황 선을 직접 맞추세요.`;
     box.appendChild(t);return}
   const r=ppm(),d=Math.abs(r.x-r.y)/Math.max(r.x,r.y);
   if(d<=0.015)return;
@@ -1387,8 +1387,8 @@ function byLetter(){
     AF:($('pnV').value&&$('pnH').value)?`${$('pnV').value}-${$('pnH').value}-${$('pnD').value}`:'',
     AG:mmS('pnLX'),AH:mmS('pnLY'),AI:mmS('pnRX'),AJ:mmS('pnRY'),AK:ptS('pnSize')};
   for(const[L,key]of META)o[L]=mv(key);
-  // 제목 칸: 서점 이름은 빼고, 저자 칸에 값이 있으면 "제목 / 저자"로 함께 복사
-  {const ti=cleanTitle(mv('title')),au=(($('m_author')||{}).value||'').trim();o.C=au&&ti?ti+' / '+au:ti}
+  // 제목 칸(C)은 제목만(서점 이름 제거). 저자는 따로 D열에 — 저자 칸이 비어 있으면 디자인 값을 그대로 쓴다
+  o.C=cleanTitle(mv('title'));{const au=(($('m_author')||{}).value||'').trim();if(au)o.D=au}
   return o;
 }
 function fullRow(){const o=byLetter();return COLL.map(L=>clean(o[L]))}
@@ -1937,7 +1937,7 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
     for(const[id,l,L]of cells){const c=el(`<div><label>${l}<em>${L}</em></label></div>`);c.appendChild($(id));g.appendChild(c)}F.appendChild(w);return w};
   // 책 정보
   grp('책 정보');['genre','pubtype','title'].forEach(meta);
-  F.appendChild(el('<div class="mf"><label>저자 <span class="unit">(링크·AI로 채움 · 있으면 제목 칸에 "제목 / 저자"로 함께 복사)</span></label><input id="m_author" type="text"></div>'));
+  F.appendChild(el('<div class="mf"><label>저자 <em>D</em> <span class="unit">(링크·AI로 채움 · 있으면 디자인 대신 이 칸이 D열로 복사)</span></label><input id="m_author" type="text"></div>'));
   ['design','url','img','tAlign','bAlign','nAlign','summary'].forEach(meta);
   // 판형·여백
   grp('판형 · 여백');
