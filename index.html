@@ -1294,6 +1294,23 @@ function setPn(q,auto){S.pnManual=!auto;if(!auto)S.pnBookManual=true;
 // 서점 이름("- 교보문고" 등)은 제목에서 뗀다
 const cleanTitle=t=>String(t||'').replace(/\s*[-–—|·:]\s*(교보문고|예스24|YES24|알라딘|인터파크|영풍문고|반디앤루니스|Kyobo)[\s\S]*$/i,'').replace(/\s+/g,' ').trim();
 function decHtml(s){const t=document.createElement('textarea');t.innerHTML=s;return t.value}
+// 서점 페이지 맨 위의 분류 경로(홈 > 국내도서 > 시/에세이 > 나라별 에세이 > 한국에세이)를 장르로 쓴다
+function crumbGenre(html){
+  const skip=/^(홈|home|국내도서|해외도서|도서|전체|국내|외국도서|국내서적)$/i;
+  let names=[];
+  // 1) JSON-LD BreadcrumbList
+  for(const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)){
+    try{const j=JSON.parse(m[1]);const arr=[].concat(j,j['@graph']||[]);
+      for(const o of arr)if(o&&o['@type']==='BreadcrumbList'&&Array.isArray(o.itemListElement))names=o.itemListElement.map(e=>(e.name||(e.item&&e.item.name)||'')+'')}catch(e){}
+    if(names.length)break}
+  // 2) breadcrumb/location 클래스를 가진 목록
+  if(!names.length){
+    const m=html.match(/<(?:nav|ul|ol|div)[^>]*(?:breadcrumb|location|loc_nav|path_nav|navi)[^>]*>([\s\S]{0,3000}?)<\/(?:nav|ul|ol|div)>/i);
+    if(m)names=[...m[1].matchAll(/<(?:a|button|span|li)[^>]*>([^<]{1,30})</gi)].map(x=>decHtml(x[1]).trim())}
+  names=names.map(n=>n.replace(/\s+/g,' ').trim()).filter(n=>n&&!skip.test(n));
+  names=names.filter((n,i)=>names.indexOf(n)===i);
+  return names.length?names.join(' > '):'';
+}
 function parseBook(html,url){
   const h=html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<!--[\s\S]*?-->/g,'');
   const meta=n=>{const a=h.match(new RegExp('<meta[^>]+(?:property|name)=["\']'+n+'["\'][^>]*content=["\']([^"\']*)["\']','i'))||h.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]+(?:property|name)=["\']'+n+'["\']','i'));return a?decHtml(a[1]):''};
@@ -1320,7 +1337,7 @@ function parseBook(html,url){
   if(sum.length<30)sum=meta('og:description')||meta('description')||sum;
   sum=sum.replace(/\s+/g,' ').trim();
   if(sum.length>220){const cut=sum.slice(0,220),k=Math.max(cut.lastIndexOf('다.'),cut.lastIndexOf('다 '));sum=(k>80?cut.slice(0,k+1):cut)+'...'}
-  out.summary=sum;out.text=lines.join('\n').slice(0,7000);
+  out.genre=crumbGenre(html);out.summary=sum;out.text=lines.join('\n').slice(0,7000);
   if(/sulki-min\.com/i.test(url))out.design='슬기와 민 (Sulki and Min)';
   else if(vals['디자인'])out.design=vals['디자인'].join(', ');
   return out;
@@ -1342,7 +1359,7 @@ ${b.text||''}`;
     const j=await r.json();if(!r.ok)throw new Error(j.error||('오류 '+r.status));
     const d=aiParse(j.text),got=[];
     const put=(k,v,over)=>{if(v==null||v===''||v==='null')return;const e=$('m_'+k);if(!e)return;if(e.value&&!(over&&e.classList.contains('auto')))return;setM(k,String(v),true);got.push(k)};
-    put('genre',d.genre);put('pubtype',d.pubtype);put('title',cleanTitle(d.title));if(d.author&&$('m_author')&&(!$('m_author').value||$('m_author').classList.contains('auto'))){setM('author',d.author,true);got.push('author')}put('design',d.design);put('summary',d.summary,true);put('fontName',d.fonts);
+    if(!b.genre)put('genre',d.genre);put('pubtype',d.pubtype);put('title',cleanTitle(d.title));if(d.author&&$('m_author')&&(!$('m_author').value||$('m_author').classList.contains('auto'))){setM('author',d.author,true);got.push('author')}put('design',d.design);put('summary',d.summary,true);put('fontName',d.fonts);
     if(d.fmt&&!parseFmt($('fmt').value)&&parseFmt(d.fmt)){$('fmt').value=d.fmt;$('preset').value='';applyFmt();$('fmt').classList.add('auto')}
     const u=j.usage||{},pr=AI_PRICE[j.model]||[0,0],cost=((u.input_tokens||0)*pr[0]+(u.output_tokens||0)*pr[1])/1e6;
     info.textContent=info.textContent.replace(/ · AI가 책 정보를 읽는 중…$/,'')+(d.author?` · 저자 ${d.author}`:'')+` · AI가 ${got.length}칸 채움 (약 $${cost.toFixed(4)})`;
@@ -1358,7 +1375,7 @@ async function fetchBook(){
       $('bookInfo').textContent='링크를 가져오지 못했습니다. run-windows.bat(로컬 서버)로 실행했는지 확인하세요. '+(location.protocol==='file:'?'(지금은 파일로 직접 열려 있어 링크 가져오기가 막혀 있습니다)':e.message);return}
   }
   const b=parseBook(data.html,u);
-  setM('url',u,true);if(b.title)setM('title',cleanTitle(b.title),true);if(b.design)setM('design',b.design,true);
+  setM('url',u,true);if(b.title)setM('title',cleanTitle(b.title),true);if(b.design)setM('design',b.design,true);if(b.genre)setM('genre',b.genre,true);
   if(b.summary)setM('summary',b.summary,true);if(b.fonts)setM('fontName',b.fonts,true);
   if(b.fmt){$('fmt').value=b.fmt;$('preset').value='';applyFmt();$('fmt').classList.add('auto')}
   $('bookInfo').textContent=[b.fmt?'판형 '+b.fmt:'판형 못 찾음',...b.info].join(' · ');
