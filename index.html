@@ -1983,6 +1983,18 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   setInterval(()=>{const e=$('fmtEcho');if(e&&document.activeElement!==e)e.value=$('fmt').value||''},500);
   hint('순서: ① 책 링크 → ② 파일 열기 → ③ 자동 측정 → 값 확인(틀린 값은 "지정") → ④ 복사');
 })();
+
+/* ---------- 쪽 목록 자동 반영: 위 칸의 수치가 바뀌면 지금 열린 쪽의 목록 값과 합침 표가 바로 갱신된다 (저장 버튼 불필요) ---------- */
+(function(){
+  let last='';
+  setInterval(()=>{
+    if(S.cur<0||!S.img||!S.pages[S.cur])return;
+    const p=S.pages[S.cur],cur={};for(const[key]of AGG_KEYS)cur[key]=getF(key);
+    const sig=S.cur+'|'+JSON.stringify(cur);if(sig===last)return;last=sig;
+    let ch=false;for(const[key]of AGG_KEYS)if(p.vals[key]!==cur[key]){p.vals[key]=cur[key];ch=true}
+    if(ch)renderAgg();
+  },300);
+})();
 </script>
 </body>
 </html>
