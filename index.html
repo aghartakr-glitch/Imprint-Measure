@@ -1104,6 +1104,7 @@ function draw(){
     if(S.pn){const q=S.pn;ctx.fillStyle='#1b8a4b';ctx.fillRect(X(q.x+q.w)-5*px,Y(q.y+q.h)-5*px,10*px,10*px)}
     if(S.hoverBox){const b=S.hoverBox;ctx.setLineDash([]);ctx.strokeStyle='#111';ctx.lineWidth=2.5*px;ctx.strokeRect(X(b.x0)-3*px,Y(b.y0)-3*px,(b.x1-b.x0)*ppm().x+6*px,(b.y1-b.y0)*ppm().y+6*px)}
   }
+  drawSizePreview(px);
   if(S.ruler.length){ctx.strokeStyle='#d6a000';ctx.fillStyle='#d6a000';ctx.lineWidth=2*px;
     const[a,b]=S.ruler;ctx.beginPath();ctx.arc(a.x,a.y,4*px,0,7);ctx.fill();
     if(b){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();ctx.beginPath();ctx.arc(b.x,b.y,4*px,0,7);ctx.fill()}}
@@ -1111,6 +1112,37 @@ function draw(){
   drawMini();
 }
 
+/* ---------- 크기 미리보기: 입력칸의 pt 값만큼의 글자 띠를 지면 위에 겹쳐 그린다 (실제 글자와 겹치면 맞는 값) ---------- */
+S.focusSize=null;
+function sizeTargets(id){
+  const L=S.lineInfos||[],box=(a)=>a.map(b=>({x0:b.x0,x1:b.x1,y0:b.y0,y1:b.y1}));
+  if(id==='fs')return box(L.filter(l=>l.role==='body'));
+  if(id==='subt'){const h=L.filter(l=>l.role==='head');return box(h.length?h:(S.roleBoxes||[]).filter(b=>/^소제목/.test(b.label||'')))}
+  if(id==='note')return box(L.filter(l=>l.role==='small'));
+  if(id==='run')return box([...(S.cands||[]).filter(c=>c.kind==='run'),...(S.roleBoxes||[]).filter(b=>/^면주/.test(b.label||''))]);
+  if(id==='pnSize')return box([...(S.cands||[]).filter(c=>c.kind==='pn'),...(S.pn?[{x0:S.pn.x,x1:S.pn.x+S.pn.w,y0:S.pn.y,y1:S.pn.y+S.pn.h}]:[])]);
+  return [];
+}
+function drawSizePreview(px){
+  const id=S.focusSize;if(!id||!S.img||!S.page)return;const v=getF(id);if(v==null||v<=0)return;
+  const r=ppm();ctx.save();ctx.setLineDash([]);
+  if(id==='lh'){
+    const body=(S.lineInfos||[]).filter(l=>l.role==='body');if(!body.length)return ctx.restore();
+    const x0=Math.min(...body.map(l=>l.x0)),x1=Math.max(...body.map(l=>l.x1)),y0=body[0].y0,yEnd=body[body.length-1].y1,step=v*PT;
+    ctx.strokeStyle='#00b36b';ctx.lineWidth=1.5*px;
+    for(let y=y0,k=0;y<=yEnd+step&&k<80;y+=step,k++){ctx.beginPath();ctx.moveTo(X(x0),Y(y));ctx.lineTo(X(x1),Y(y));ctx.stroke()}
+    ctx.fillStyle='#00b36b';ctx.font=`${12*px}px sans-serif`;ctx.fillText(`행간 ${fmtN(v)}pt`,X(x0),Y(y0)-4*px);return ctx.restore()}
+  const h=v*PT*(id==='pnSize'?PN_K:BAND_K);
+  ctx.strokeStyle='#00b36b';ctx.fillStyle='rgba(0,179,107,.20)';ctx.lineWidth=1.5*px;
+  sizeTargets(id).forEach((b,i)=>{const cy=(b.y0+b.y1)/2,y=cy-h/2;
+    ctx.fillRect(X(b.x0),Y(y),(b.x1-b.x0)*r.x,h*r.y);ctx.strokeRect(X(b.x0),Y(y),(b.x1-b.x0)*r.x,h*r.y);
+    if(i===0){ctx.fillStyle='#00864f';ctx.font=`${12*px}px sans-serif`;ctx.fillText(`${fmtN(v)}pt`,X(b.x0),Y(y)-3*px);ctx.fillStyle='rgba(0,179,107,.20)'}});
+  ctx.restore();
+}
+['fs','lh','subt','run','note','pnSize'].forEach(id=>{const e=$(id);
+  e.addEventListener('focus',()=>{S.focusSize=id;if(S.img)draw()});
+  e.addEventListener('input',()=>{S.focusSize=id;if(S.img)draw()});
+  e.addEventListener('blur',()=>{S.focusSize=null;if(S.img)draw()})});
 /* ---------- 마우스 ---------- */
 function ip(e){const r=cv.getBoundingClientRect();
   return {x:Math.max(0,Math.min(S.iw,(e.clientX-r.left-S.tx)/S.vs)),y:Math.max(0,Math.min(S.ih,(e.clientY-r.top-S.ty)/S.vs))}}
