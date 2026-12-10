@@ -889,7 +889,7 @@ function runAuto(){
   if(mg.bigPn&&!vpn){const b=mg.bigPn,pt=snapPt((b.y1-b.y0)/PT/PN_K);
     mg.cands.unshift({x0:b.x0,x1:b.x1,y0:b.y0,y1:b.y1,pt:null,role:'edge',kind:'pn',pnPt:pt,label:`큰 쪽번호 후보 · 크기 ${fmtN(pt)}pt (위치는 직접 지정)`})}
   const pnc=mg.cands.find(c=>c.kind==='pn');
-  if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
+  S.pnCandInfo=pnc?{pt:pnc.pnPt}:null;if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
   typo(m);
   if(mg.B!=null&&!S.pdfPt)sf('fs',snapPt(mg.B),true);
   const setAl=(k,v)=>{if(v&&(!mv(k)||$('m_'+k).classList.contains('auto')))setM(k,v,true)};
@@ -1881,21 +1881,25 @@ async function batchImages(files){
 
 /* ---------- 입력 이벤트 ---------- */
 $('btnFile').onclick=()=>$('file').click();
-$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();if(fixOpeners())hint('글이 덜 찬 쪽이라 상·하 여백은 꽉 찬 다른 쪽 기준으로 맞췄습니다.')}};$('btnRetypo').onclick=retypo;
+$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();if(fixOpeners())hint(`상·하 여백은 글이 많은 쪽(${S.fullPages}쪽) 기준으로 모든 쪽에 맞췄습니다.`)}};$('btnRetypo').onclick=retypo;
 const wrap=$('wrap');
 ['dragenter','dragover'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.add('drag')}));
 ['dragleave','drop'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.remove('drag')}));
-// 장 시작 쪽(위가 크게 비어 있는 쪽)은 상 여백을 그 쪽에서 재지 않고, 꽉 찬 다른 쪽들의 중앙값을 쓴다.
-// 여백은 본문·소제목·제목이 꽉 찬 쪽이 기준이다 (면주·쪽번호는 여백에 넣지 않는다).
+// 상·하 여백은 글이 가장 많은 쪽(본문 줄 수가 최대의 80% 이상인 쪽)들의 중앙값이 책 전체의 기준이다.
+// 장 시작 쪽·글이 적은 쪽·마지막 쪽은 이 값을 따른다. (안·밖 여백은 쪽마다 대칭이므로 그대로 둔다)
 function fixOpeners(){
-  if(S.pages.length<3)return 0;const done=new Set();
+  if(S.pages.length<2)return 0;saveIfCur();
+  const cnt=S.pages.map(p=>(p.lineInfos||[]).filter(l=>l.role==='body').length),mx=Math.max(...cnt);
+  if(mx<4)return 0;
+  const full=S.pages.filter((p,i)=>cnt[i]>=0.8*mx),done=new Set();
   for(const[k,gk]of[['mT','t'],['mB','b']]){
-    const vs=S.pages.map(p=>p.vals[k]).filter(v=>v!=null).sort((a,b)=>a-b);if(vs.length<3)continue;
+    const vs=full.map(p=>p.vals[k]).filter(v=>v!=null).sort((a,b)=>a-b);if(!vs.length)continue;
     const med=vs[Math.floor((vs.length-1)/2)];
-    S.pages.forEach((p,i)=>{const v=p.vals[k];if(v==null||v<=med+8||v<=1.6*med)return;
+    S.pages.forEach((p,i)=>{const v=p.vals[k];if(v!=null&&Math.abs(v-med)<0.01)return;
       p.vals[k]=med;p.g={...p.g,[gk]:med};done.add(i);
       if(i===S.cur){setField(k,med,true);S.g[gk]=med}});
   }
+  S.fullPages=full.length;
   if(done.size){S.mPrev=curMargins();renderPages();if(S.img)draw()}
   return done.size;
 }
@@ -1905,7 +1909,7 @@ async function openFiles(fs){
   if(fs.length>1&&fs.every(f=>!/pdf/i.test(f.type+f.name))){
     fs.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
     const start=S.pages.length;await batchImages(fs);const nop=fixOpeners();if(S.pages.length>start)await openPage(start);
-    if(nop)toast(`덜 찬 쪽 ${nop}쪽의 상·하 여백은 꽉 찬 쪽 기준으로 맞췄습니다`);
+    if(nop)toast(`상·하 여백을 글이 많은 쪽 기준으로 ${nop}쪽에 맞췄습니다`);
   }else loadFile(fs[0]);
 }
 wrap.addEventListener('drop',e=>openFiles(e.dataTransfer.files));
@@ -1993,12 +1997,14 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   link.querySelector('h2').textContent='① 책 링크 — 넣으면 장르·판형·요약까지 자동';
   file.querySelector('h2').textContent='② 파일 · 판형';
   cp.querySelector('h2').textContent='④ 시트로 복사 (A:AL)';
-  pages.querySelector('h2').textContent='쪽 목록 — 여러 쪽을 합쳐 정확도 높이기 (선택)';
+  pages.querySelector('h2').textContent='쪽 목록 — 값이 바뀌면 자동으로 합쳐집니다';
   ai.querySelector('h2').textContent='AI 설정 (API 키 · 모델)';
-  pages.dataset.fold='1';ai.dataset.fold='1';pdf.dataset.fold='1';
-  [link,file,sheet,cp,pages,ai,pdf].forEach(c=>aside.appendChild(c));
+  ai.dataset.fold='1';pdf.dataset.fold='1';
+  const main=document.querySelector('main');main.insertBefore(aside,$('stage'));aside.id='asideL';
+  const right=document.createElement('aside');right.id='asideR';main.appendChild(right);
+  [link,file,sheet].forEach(c=>aside.appendChild(c));[pages,cp,ai,pdf].forEach(c=>right.appendChild(c));
   setInterval(()=>{const e=$('fmtEcho');if(e&&document.activeElement!==e)e.value=$('fmt').value||''},500);
-  hint('순서: ① 책 링크 → ② 파일 열기 → ③ 자동 측정 → 값 확인(틀린 값은 "지정") → ④ 복사');
+  hint('순서: ① 책 링크 → ② 파일 열기 → ③ 자동 측정 후 값 확인(틀린 값은 "지정") → 오른쪽 ④ 복사');
 })();
 
 /* ---------- 쪽 목록 자동 반영: 위 칸의 수치가 바뀌면 지금 열린 쪽의 목록 값과 합침 표가 바로 갱신된다 (저장 버튼 불필요) ---------- */
@@ -2011,6 +2017,63 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
     let ch=false;for(const[key]of AGG_KEYS)if(p.vals[key]!==cur[key]){p.vals[key]=cur[key];ch=true}
     if(ch)renderAgg();
   },300);
+})();
+
+/* ---------- 쪽번호 후보 확인(OK) ---------- */
+(function(){
+  const row=$('pnV').closest('.mf'),pc=document.createElement('div');pc.className='mf';pc.id='pnCand';pc.hidden=true;
+  pc.innerHTML='<div class="pncand"><span id="pnCandTxt"></span><span class="pnbtns"><button class="pri sm" id="pnOk">OK</button><button class="sm" id="pnNo">직접 지정</button></span></div>';
+  row.parentNode.insertBefore(pc,row);
+  $('pnOk').onclick=()=>{S.pnBookManual=true;ovSet('pnSize');for(const id of ['pnLX','pnLY','pnRX','pnRY','pnSize'])$(id).classList.remove('auto');pc.hidden=true;toast('쪽번호를 확정했습니다 — 다른 쪽에도 같은 값을 씁니다')};
+  $('pnNo').onclick=()=>{const b=document.querySelector('.pickBtn[data-pick="pn"]');if(b)b.click()};
+  setInterval(()=>{const c=S.pnCandInfo,show=!!(c&&S.img&&!S.pnBookManual&&getF('pnSize')!=null);if(pc.hidden===show)pc.hidden=!show;
+    if(show)$('pnCandTxt').textContent=`자동 후보 · ${fmtN(getF('pnSize'))}pt${$('pnV').value?' · '+$('pnV').value+'-'+$('pnH').value:''} — 지면의 보라 상자와 맞나요?`},400);
+})();
+/* ---------- 디자인 정리 ---------- */
+(function(){
+  const st=document.createElement('style');
+  st.textContent=`
+:root{--bg:#f3f2ee;--card:#fff;--ink:#1c1c1a;--mute:#77756f;--line:#e5e3dc;--acc:#e8470f;--soft:#f6f5f1}
+@media (prefers-color-scheme:dark){:root{--bg:#141414;--card:#1e1e1e;--ink:#ececea;--mute:#9a988f;--line:#333;--soft:#262626}}
+body{font:13px/1.55 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;letter-spacing:-.005em;-webkit-font-smoothing:antialiased}
+header{padding:9px 18px;background:var(--card);border-bottom:1px solid var(--line)}
+h1{font-size:14px;font-weight:700;letter-spacing:-.01em}h1 span{font-weight:400}
+main{display:grid;grid-template-columns:minmax(300px,350px) minmax(0,1fr) minmax(290px,340px);gap:12px;padding:12px;align-items:start}
+aside{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto;padding:0 3px 20px 0;scrollbar-width:thin}
+#stage{top:12px}
+.card{border-radius:12px;padding:14px 15px;margin-bottom:10px;border:1px solid var(--line);box-shadow:none}
+h2{font-size:13px;font-weight:700;color:var(--ink);letter-spacing:-.01em;margin:0 0 10px}
+.card h2::after{color:var(--mute);font-size:11px}
+input[type=text],input[type=number],select{height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card)}
+textarea{padding:7px 10px;border-radius:8px;border:1px solid var(--line);min-height:58px;line-height:1.5}
+input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--acc2) 55%,transparent);outline-offset:0;border-color:var(--acc2)}
+button{border-radius:8px;padding:6px 12px;font-weight:500;border:1px solid var(--line);background:var(--card)}
+button:hover{border-color:var(--mute);background:var(--soft)}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.pri:hover{filter:brightness(.95);background:var(--acc)}
+button.sm{padding:3px 9px;font-size:12px;border-radius:7px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.mf{margin-bottom:9px}.mf>label{display:block;font-size:12px;color:var(--mute);margin-bottom:3px;font-weight:500}
+.mf em,.sf4 em,.sf2 em{font-style:normal;font-size:10px;font-weight:600;color:#b4532a;background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:4px;padding:0 4px;margin-left:5px;opacity:1}
+.sgrp{margin:18px 0 9px;padding:0;border:0;font-size:11px;font-weight:700;letter-spacing:.06em;color:var(--mute);display:flex;align-items:center;gap:8px}
+.sgrp::after{content:"";flex:1;height:1px;background:var(--line)}
+.sgrp:first-child{margin-top:4px}
+.unit{font-weight:400;color:var(--mute);font-size:11px}
+#sheetTop{position:sticky;top:0;z-index:3;background:var(--card);padding:0 0 8px;margin:-2px 0 4px;border-bottom:1px solid var(--line)}
+#hint{font-size:12px;color:var(--mute);margin-top:8px;min-height:0}
+#sumBar{display:none!important}
+#toolbar{margin-bottom:8px;gap:6px}
+#modeBar{background:color-mix(in srgb,var(--card) 94%,transparent);border-radius:10px;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+#wrap{border-radius:12px;border-color:var(--line)}
+.pncand{display:flex;align-items:center;justify-content:space-between;gap:8px;background:color-mix(in srgb,var(--acc) 8%,var(--card));border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.4}
+.pnbtns{display:flex;gap:5px;flex-shrink:0}
+.cp button.pri{width:100%;padding:11px;font-size:14px;border-radius:10px}.cp button b{margin-left:4px;opacity:.85}
+#rowCheck{font-size:12px!important;color:var(--mute)}
+#aggTable{font-size:11px}#aggTable th,#aggTable td{padding:3px 3px}
+#pageList .row{background:var(--soft);border-radius:9px;padding:4px 6px;margin-bottom:4px}
+.auto{background:color-mix(in srgb,var(--ok) 9%,var(--card))!important}
+@media(max-width:1180px){main{grid-template-columns:minmax(280px,330px) minmax(0,1fr)}#asideR{grid-column:1/-1}aside{position:static;max-height:none;overflow:visible}}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#stage{position:static}}`;
+  document.head.appendChild(st);
 })();
 </script>
 </body>
