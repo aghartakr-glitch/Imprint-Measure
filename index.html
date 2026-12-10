@@ -72,7 +72,7 @@ details>summary{cursor:pointer;color:var(--mute);font-size:12px;margin-bottom:8p
   </div>
   <div id="wrap"><canvas id="cv"></canvas>
     <div id="zoomBar"><button id="zOut" title="축소">−</button><span id="zoomLbl">100%</span><button id="zIn" title="확대">+</button><button id="zFit" class="sm">맞춤</button><button id="z100" class="sm">100%</button></div>
-    <div id="drop">PDF / 이미지를 여기에 끌어다 놓거나<br>오른쪽에서 파일을 선택하세요 (Ctrl+V 붙여넣기도 가능)</div></div>
+    <div id="drop">PDF / 이미지를 여기에 끌어다 놓거나<br>왼쪽 ② 파일 선택 버튼을 누르세요 (Ctrl+V 붙여넣기도 가능)</div></div>
   <div id="hint"></div>
 </section>
 
@@ -131,7 +131,7 @@ details>summary{cursor:pointer;color:var(--mute);font-size:12px;margin-bottom:8p
       <label>자간</label><input id="track" type="number" step="1" placeholder="0"><label>소제목 pt</label><input id="subt" type="number" step="0.1">
       <label>면주 pt</label><input id="run" type="number" step="0.1"><label>주석 pt</label><input id="note" type="number" step="0.1">
     </div>
-    <p class="note">자간은 사진으로 잘 못 잽니다. 소제목·주석·면주가 틀리면 "글자 크기 재기"로 그 줄을 눌러 확인하거나, "길이 재기"로 직접 재세요. PDF는 글꼴 표를 쓰면 정확합니다.</p>
+    <p class="note">자간은 사진으로 잘 못 잽니다. 소제목·주석·면주·글자 크기가 틀리면 그 칸 옆의 "지정" 버튼으로 글자 한 줄을 네모로 감싸 다시 재세요. PDF는 글꼴 표를 쓰면 정확합니다.</p>
     <div class="row"><button id="btnEvidence" class="sm">측정 근거 복사 (어느 줄에서 나온 값인지)</button></div>
     <div id="rulerOut"></div>
   </div>
@@ -161,7 +161,7 @@ details>summary{cursor:pointer;color:var(--mute);font-size:12px;margin-bottom:8p
     <div class="row" id="pdfBatch" hidden><input id="pdfRange" type="text" placeholder="PDF 쪽 (예: 3,5,8-12)" style="flex:1;min-width:140px"><label><input id="oddRight" type="checkbox" checked> 홀수 쪽=오른쪽</label><button id="btnPdfBatch">자동 측정 후 추가</button></div>
     <div id="pageList"></div>
     <div style="overflow-x:auto;margin-top:6px"><table id="aggTable"></table></div>
-    <p class="note">쪽마다 측정해 저장하면 항목별 <b>중앙값</b>으로 합칩니다. 소제목·주석·면주는 값이 있는 쪽만 반영하고, 다른 쪽과 크게 다른 값은 빨갛게 표시합니다. 이미지 여러 장을 한꺼번에 고르면 홀·짝 쪽을 번갈아 자동 측정해 추가합니다.</p>
+    <p class="note">쪽마다 측정해 저장하면 항목별 <b>중앙값</b>으로 합칩니다. 소제목·주석·면주는 값이 있는 쪽만 반영하고, 다른 쪽과 크게 다른 값은 빨갛게 표시합니다. 이미지 여러 장을 한꺼번에 고르면 모두 자동 측정해 추가하고, 왼쪽/오른쪽 쪽은 본문 치우침과 쪽번호 위치로 자동 판별합니다(틀리면 목록에서 바꾸세요).</p>
   </div>
 
   <div class="card" id="pdfCard" hidden>
@@ -213,7 +213,7 @@ const PN_K=0.72; // 숫자 높이 ≈ PN_K × 글자 크기
 const BAND_K=0.87; // 글자 밴드 두께 ≈ BAND_K × 글자 크기 (고딕·바탕·궁서 합성 지면 9~12pt로 보정, 오차 ±0.5pt)
 
 /* ---------- helpers ---------- */
-function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2000)}
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),Math.min(7000,1800+String(m).length*60))}
 const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isFinite(n)?n:null};
 const fmtN=n=>String(+(+n).toFixed(2));
 const step=()=>parseFloat($('rnd').value);
@@ -1579,7 +1579,7 @@ $('btnVerStat').onclick=()=>{
   document.head.appendChild(st);
   const wrap=$('wrap'),mb=document.createElement('div');mb.id='modeBar';wrap.appendChild(mb);
   const lg=document.createElement('div');lg.id='legend';
-  lg.innerHTML='<div><i style="border-color:#e8470f"></i><b>주황 선</b> = 본문 영역 · 끌어서 조정 (본문 영역 맞추기 도구)</div><div><i style="border-color:#1f5fd6;border-top-style:dashed"></i><b>파란 점선</b> = 페이지 경계 · "쪽 테두리 지정"으로만 변경</div><div><i style="border-color:#8a3fd6;border-top-style:dashed"></i><b>보라/분홍/청록 상자</b> = 자동 인식 결과 (수정: 글자 크기 재기)</div>';
+  lg.innerHTML='<div><i style="border-color:#e8470f"></i><b>주황 선</b> = 본문 영역 · 끌어서 조정 (본문 영역 맞추기 도구)</div><div><i style="border-color:#1f5fd6;border-top-style:dashed"></i><b>파란 점선</b> = 페이지 경계 · "쪽 테두리 지정"으로만 변경</div><div><i style="border-color:#8a3fd6;border-top-style:dashed"></i><b>보라/분홍/청록 상자</b> = 자동 인식 결과 (틀리면 각 항목의 "지정" 버튼)</div>';
   wrap.appendChild(lg);
   const tips={guide:'주황 가이드 선을 끌어 본문 영역을 맞춥니다 (G)',pan:'화면 옮기기 (H, 또는 스페이스+드래그)',line:'글줄을 눌러 그 줄의 글자 크기(pt) 확인 (L)',ruler:'두 곳을 차례로 눌러 길이(mm→pt) 재기',pn:'쪽번호 숫자를 네모로 감싸기 (위치·크기 자동 입력)',page:'사진에서 실제 책 한 쪽 부분만 네모로 지정'};
   document.querySelectorAll('#toolbar [data-mode]').forEach(b=>b.title=tips[b.dataset.mode]||'');
@@ -2129,6 +2129,22 @@ button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .auto{background:color-mix(in srgb,var(--ok) 9%,var(--card))!important}
 @media(max-width:1180px){main{grid-template-columns:minmax(280px,330px) minmax(0,1fr)}#asideR{grid-column:1/-1}aside{position:static;max-height:none;overflow:visible}}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#stage{position:static}}`;
+  document.head.appendChild(st);
+})();
+/* ---------- 사용성 보강 ---------- */
+(function(){
+  // 숫자 칸에서 마우스 휠을 굴려도 값이 바뀌지 않게 (스크롤하다 측정값이 망가지는 사고 방지)
+  document.addEventListener('wheel',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&document.activeElement===t)t.blur()},{passive:true});
+  // 칸을 누르면 전체 선택 → 바로 덮어쓰기
+  document.addEventListener('focusin',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='text')&&!t.readOnly)setTimeout(()=>{try{t.select()}catch(_){}},0)});
+  // 입력칸 맞춤법 밑줄·자동완성 끄기
+  document.querySelectorAll('input[type=text],textarea').forEach(e=>{e.spellcheck=false;if(e.type!=='password')e.autocomplete='off'});
+  // 작업 중 실수로 창을 닫거나 새로고침하면 경고 (쪽 목록이 사라짐)
+  window.addEventListener('beforeunload',e=>{if(S.pages&&S.pages.length>=1){e.preventDefault();e.returnValue=''}});
+  // 탭 제목에 책 제목 표시
+  setInterval(()=>{const t=(typeof mv==='function'?mv('title'):'')||'';const n=t?t+' — Imprint':'Imprint (Measure Tool)';if(document.title!==n)document.title=n},1000);
+  // 키보드 초점 표시, 비활성 버튼 모양
+  const st=document.createElement('style');st.textContent='button:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}button:disabled{opacity:.45;cursor:not-allowed}input[type=number]{-moz-appearance:textfield}';
   document.head.appendChild(st);
 })();
 </script>
