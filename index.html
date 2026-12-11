@@ -892,7 +892,9 @@ function runAuto(){
   // 큰 장식 쪽번호가 있으면 그것을 우선 후보로: 숫자 높이 ÷ 0.72(자릿수 높이 비율)
   if(mg.bigPn&&!vpn){const b=mg.bigPn,pt=snapPt((b.y1-b.y0)/PT/PN_K);
     mg.cands.unshift({x0:b.x0,x1:b.x1,y0:b.y0,y1:b.y1,pt:null,role:'edge',kind:'pn',pnPt:pt,label:`큰 쪽번호 후보 · 크기 ${fmtN(pt)}pt (위치는 직접 지정)`})}
-  const pnc=mg.cands.find(c=>c.kind==='pn');
+  const pnOk=c=>c.kind==='pn'&&c.pnPt>=4.5&&c.pnPt<=60&&(c.pt===null||c.y0>=0.9*EH()||c.y1<=0.07*EH());
+  const pnc=mg.cands.filter(pnOk).sort((a,b)=>b.y0-a.y0)[0];
+  mg.cands.forEach(c=>{if(c.kind==='pn'&&!pnOk(c))c.kind='run',c.label=''});
   S.pnCandInfo=pnc?{pt:pnc.pnPt}:null;if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
   typo(m);
   if(mg.B!=null&&!S.pdfPt)sf('fs',snapPt(mg.B),true);
@@ -1907,7 +1909,7 @@ function fixSides(){
   if(S.pages.length<2)return 0;
   const W=S.W;
   const inf=S.pages.map(p=>{const raw=p.rawG,nb=(p.lineInfos||[]).filter(l=>l.role==='body').length;
-    const d=raw&&raw.l!=null&&raw.r!=null&&nb>=6?raw.l-raw.r:null;
+    const d=raw&&raw.l!=null&&raw.r!=null&&nb>=4?raw.l-raw.r:null;
     const H=S.H,pns=(p.cands||[]).filter(c=>c.kind==='pn'&&(c.x1-c.x0)<=12&&(c.y0>=0.9*H||c.y1<=0.07*H)&&Math.abs((c.x0+c.x1)/2-W/2)>0.12*W);
     const pn=pns.sort((a,b)=>b.y0-a.y0)[0],pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
     return {d,pr,man:!!p.sideManual}});
