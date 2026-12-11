@@ -1908,7 +1908,8 @@ function fixSides(){
   const W=S.W;
   const inf=S.pages.map(p=>{const raw=p.rawG,nb=(p.lineInfos||[]).filter(l=>l.role==='body').length;
     const d=raw&&raw.l!=null&&raw.r!=null&&nb>=6?raw.l-raw.r:null;
-    const pn=(p.cands||[]).find(c=>c.kind==='pn'),pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
+    const H=S.H,pns=(p.cands||[]).filter(c=>c.kind==='pn'&&(c.x1-c.x0)<=12&&(c.y0>=0.9*H||c.y1<=0.07*H)&&Math.abs((c.x0+c.x1)/2-W/2)>0.12*W);
+    const pn=pns.sort((a,b)=>b.y0-a.y0)[0],pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
     return {d,pr,man:!!p.sideManual}});
   const A=[],B=[];inf.forEach((x,i)=>{if(x.d==null||Math.abs(x.d)<=2)return;(x.d>0?A:B).push(i)});
   if(!A.length||!B.length)return 0;
@@ -1917,7 +1918,7 @@ function fixSides(){
   for(const i of B){if(inf[i].pr==='L')vote++;else if(inf[i].pr==='R')vote--}
   let aSide;
   if(vote>0)aSide='R';else if(vote<0)aSide='L';
-  else{const keep=A.filter(i=>S.pages[i].side==='R').length+B.filter(i=>S.pages[i].side==='L').length;aSide=keep*2>=A.length+B.length?'R':'L'}
+  else aSide='L';
   const bSide=aSide==='R'?'L':'R',want=new Map();
   A.forEach(i=>want.set(i,aSide));B.forEach(i=>want.set(i,bSide));
   if(vote!==0)inf.forEach((x,i)=>{if(!want.has(i)&&x.pr)want.set(i,x.pr)}); // 글이 적은 쪽(도판 쪽)은 쪽번호가 있는 쪽이 바깥
@@ -1932,6 +1933,11 @@ function fixSides(){
     if(!r||r.l==null||r.l+r.r<5)return;
     const dR=Math.abs(r.l-mi)+Math.abs(r.r-mo),dL=Math.abs(r.l-mo)+Math.abs(r.r-mi);
     if(Math.abs(dR-dL)>4)want.set(i,dR<dL?'R':'L')});
+  // 그래도 못 정한 쪽(전면 도판 등): 맨 아래 줄(면주·쪽번호)의 왼쪽 끝 위치가 이미 정해진 쪽과 같으면 같은 종류의 쪽이다
+  {const foot=i=>{const li=(S.pages[i].lineInfos||[]).filter(l=>l.y0>=0.9*S.H);return li.length?Math.min(...li.map(l=>l.x0)):null};
+   inf.forEach((x,i)=>{if(want.has(i)||x.man)return;const f=foot(i);if(f==null)return;
+     for(let j=0;j<S.pages.length;j++){if(j===i)continue;const sj=want.get(j)||(inf[j].man?S.pages[j].side:null),fj=foot(j);
+       if(sj&&fj!=null&&Math.abs(f-fj)<=3){want.set(i,sj);break}}})}
   let n=0;for(const[i,s]of want){if(inf[i].man||S.pages[i].side===s)continue;setPageSide(i,s);n++}
   // 도판 등으로 좌우가 엉터리로 잡힌 쪽(전면 이미지 등)은 책 기준 안·밖을 쓴다
   if(mi!=null&&mo!=null)S.pages.forEach((p,i)=>{const r=p.rawG;if(!r||inf[i].man||(r.l+r.r)>=5)return;
