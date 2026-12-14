@@ -883,10 +883,10 @@ function hangulMetrics(m){
   let pk=-1;for(let l=Math.max(2,Math.floor(ht*0.75));l<=Math.min(197,Math.ceil(ht*1.12));l++)if(ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]&&(pk<0||ac[l]>ac[pk]))pk=l;
   if(pk<0||!(ac[1]>0)||ac[pk]/ac[1]<0.3)return null; // 한글처럼 일정한 글자 폭이 안 보이면 판단하지 않는다
   const a=ac[pk-1],b=ac[pk],c=ac[pk+1],den=a-2*b+c,pitch=(pk+(den?0.5*(a-c)/den:0))/m.res/PT;
-  const size=Math.round(ht/m.res/PT/0.975*(S.calPt||1)*2)/2,track=Math.round((pitch/size-1)*200)*5;
+  const raw=ht/m.res/PT/0.975*(S.calPt||1),size=Math.abs(raw-Math.round(raw))<=0.35?Math.round(raw):Math.round(raw*2)/2,track=Math.round((pitch/(S.ov.fs||size)-1)*200)*5;
   const tops=li.map(l=>l.y0).sort((a,b)=>a-b),df=[];for(let i=1;i<tops.length;i++){const v=(tops[i]-tops[i-1])/PT;if(v>size*1.1&&v<size*2.8)df.push(v)}
   df.sort((a,b)=>a-b);const lh=df.length>=3?Math.round(df[df.length>>1]*2)/2:null;
-  return track<-150||track>100?null:{size,track,lh};
+  return track<-150||track>100?null:{size,track,lh,pitch};
 }
 // 아래·위 끝 줄이 "8  트렌드 코리아"처럼 숫자+면주면 바깥쪽 끝의 짧은 덩어리를 쪽번호로 갈라낸다
 function footerSplit(m){
@@ -960,7 +960,7 @@ function runAuto(){
   S.pnCandInfo=pnc?{pt:pnc.pnPt}:null;if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
   typo(m);
   if(mg.B!=null&&!S.pdfPt)sf('fs',snapPt(mg.B),true);
-  const hm=S.pdfPt?null:hangulMetrics(im);
+  const hm=S.pdfPt?null:hangulMetrics(im);S.pitch=hm?hm.pitch:null;
   if(hm){sf('fs',hm.size,true);sf('track',hm.track,true);if(hm.lh&&Math.abs(hm.lh-(getF('lh')||0))>2)sf('lh',hm.lh,true);msg[0]=`본문 ${fmtN(hm.size)}pt · 자간 ${hm.track} (글자 간격 실측)`}
   const setAl=(k,v)=>{if(v&&(!mv(k)||$('m_'+k).classList.contains('auto')))setM(k,v,true)};
   setAl('bAlign',mg.align.body);setAl('nAlign',mg.align.note);setAl('tAlign',mg.align.head);
@@ -1104,7 +1104,7 @@ function inputsToGuides(){
 ['cols','gutter','fs','lh','track','subt','run','note','pnSize','pnLX','pnLY','pnRX','pnRY'].forEach(id=>$(id).addEventListener('input',()=>{$(id).classList.remove('auto');if($(id).value==='')delete $(id).dataset.manual;else $(id).dataset.manual='1';if(OVK.includes(id))ovSet(id)}));
 // 한 책은 쪽이 달라도 같은 값: 사용자가 직접 정한 값은 책 전체에 적용한다 (쪽을 넘겨도, 자동 측정을 다시 해도 유지)
 const OVK=['fs','lh','track','subt','run','note','pnSize'];S.ov={};
-function ovSet(id){if(getF(id)==null)delete S.ov[id];else{S.ov[id]=getF(id);$(id).dataset.manual='1'}}
+function ovSet(id){if(id==='fs'&&S.pitch&&!S.ov.track){const v=getF('fs');if(v)setField('track',Math.round((S.pitch/v-1)*200)*5,true)}if(getF(id)==null)delete S.ov[id];else{S.ov[id]=getF(id);$(id).dataset.manual='1'}}
 function applyOv(){for(const id of OVK)if(S.ov[id]!=null){setField(id,S.ov[id],false);$(id).dataset.manual='1'}}
 const sfx=(id,v,a)=>{if(!$(id).dataset.manual)setField(id,v,a)};
 function setManual(ids){for(const id of ['subt','note','run','fs','pnSize'])if((ids||[]).includes(id))$(id).dataset.manual='1';else delete $(id).dataset.manual}
