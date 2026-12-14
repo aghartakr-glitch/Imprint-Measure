@@ -1026,11 +1026,29 @@ function syncGridPages(){
   renderAgg&&renderAgg();
 }
 function eqBands(n,G){if(!(n>1))return [];const W=EW()-S.g.l-S.g.r,g=G!=null?G:0,cw=(W-(n-1)*g)/n;if(!(cw>2))return [];return Array.from({length:n},(_,i)=>[S.g.l+i*(cw+g),S.g.l+i*(cw+g)+cw])}
+function colBands(){
+  const g=bookGrid(),n=g?g.n:Math.round(getF('cols')||0),G=g&&g.G!=null?g.G:(getF('gutter')||0);
+  // 글이 적은 쪽은 안·바깥 여백이 크게 읽히므로, 두 쪽 이상이 함께 가진 가장 좁은 여백을 책의 판면으로 쓴다
+  const common=k=>{const v=S.pages.filter(p=>p.inc&&p.vals&&p.vals[k]!=null).map(p=>p.vals[k]).sort((a,b)=>a-b);const i=v.findIndex((x,j)=>v[j+1]-x<=1.5);return i<0?null:v[i]};
+  const inner=common('mIn'),outer=common('mOut');
+  if(inner==null||outer==null||!(n>1))return eqBands(n,G);
+  const l=S.side==='L'?outer:inner,r=S.side==='L'?inner:outer,W=EW()-l-r,cw=(W-(n-1)*G)/n;
+  return cw>2?Array.from({length:n},(_,i)=>[l+i*(cw+G),l+i*(cw+G)+cw]):[];
+}
+// 단 수를 정하면 책 전체에 바로 적용 (다시 재지 않는다). 0·빈칸이면 쪽마다 자동
+function setBookCols(n){
+  n=Math.max(0,Math.min(12,Math.round(n||0)));$('gridN').value=n||'';S.gVotes={};delete $('cols').dataset.manual;
+  if(!n){S.manualG=null;delete $('gutter').dataset.manual;$('cols').value='';$('gutter').value='';if(S.img&&!S.pages.length)runAuto();draw();return}
+  if(n>1&&S.manualG==null){const ci=S.colInfo;S.manualG=ci&&ci.cols===n&&ci.gutter>=2?Math.round(ci.gutter*2)/2:5}
+  setField('cols',n,false);setField('gutter',n>1?S.manualG:'',false);
+  if(!mv('layoutType')||$('m_layoutType').classList.contains('auto'))setM('layoutType','본문 '+n+'단',true);
+  syncGridPages();saveIfCur();draw();
+}
 function applyGrid(r){
   const g0=bookGrid();if(!g0)return false;
   const ci=S.colInfo;
   if(S.manualG==null){
-    if(ci&&ci.cols===g0.n&&!ci.irregular)S.gVotes[gridKey()]=ci.gutter;       // 글 덩어리 끝↔다음 단 시작 (우선)
+    if(ci&&ci.cols===g0.n&&!ci.irregular&&ci.gutter>=2)S.gVotes[gridKey()]=ci.gutter;       // 글 덩어리 끝↔다음 단 시작 (우선)
     else if(!ci&&r&&r.cols===g0.n&&r.gutter!=null)S.gVotes[gridKey()]=r.gutter; // 예비: 세로 빈 띠(글 덩어리를 못 찾은 쪽만)
   }
   const g=bookGrid(),n=g.n,G=g.G;
@@ -1162,8 +1180,12 @@ function draw(){
   const L=X(g.l),Rr=X(EW()-g.r),T=Y(g.t),B=Y(EH()-g.b);
   ctx.fillStyle='rgba(232,71,15,.13)';
   ctx.fillRect(P.x,P.y,P.w,T-P.y);ctx.fillRect(P.x,B,P.w,P.y+P.h-B);ctx.fillRect(P.x,T,L-P.x,B-T);ctx.fillRect(Rr,T,P.x+P.w-Rr,B-T);
-  ctx.fillStyle='rgba(31,95,214,.13)';
-  for(const s of S.cols)ctx.fillRect(X(s[0]),T,X(s[1])-X(s[0]),B-T);
+  const bands=colBands();
+  bands.forEach((s,i)=>{const a=X(s[0]),w=X(s[1])-a;ctx.fillStyle='rgba(31,95,214,.16)';ctx.fillRect(a,T,w,B-T);
+    ctx.strokeStyle='#1f5fd6';ctx.lineWidth=1.5*px;ctx.strokeRect(a,T,w,B-T);
+    ctx.fillStyle='#1f5fd6';ctx.font=`bold ${12*px}px sans-serif`;ctx.textAlign='center';ctx.fillText((i+1)+'단',a+w/2,B-7*px);ctx.textAlign='start'});
+  if(bands.length>1){const gap=bands[1][0]-bands[0][1],c=X((bands[0][1]+bands[1][0])/2),t=`간격 ${fmtN(Math.round(gap*10)/10)}mm`;
+    ctx.font=`bold ${11*px}px sans-serif`;const w=ctx.measureText(t).width+8*px,y=T+(B-T)*0.6;ctx.fillStyle='#1f5fd6';ctx.fillRect(c-w/2,y-9*px,w,17*px);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(t,c,y+4*px);ctx.textAlign='start'}
   ctx.strokeStyle='#e8470f';
   const hl=S.hover||S.focusG,live=S.mode==='guide'&&!S.lockG; // 가이드 도구일 때만 선이 진하고 손잡이가 보인다. 다른 도구·잠금 상태에서는 흐리게(고정) 보인다.
   ctx.globalAlpha=live?1:0.35;
@@ -2269,7 +2291,21 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   meta('mIntent');
   // 열·레이아웃
   grp('열 · 레이아웃');
-  multi('sf2','열 구성 · 열 간격',[['cols','열 구성(단)','Q'],['gutter','열 간격(mm)','R']]);
+  const colRow=multi('sf2','단 (책 전체에 적용)',[['cols','단 수','Q'],['gutter','단 사이 간격 mm','R']]);
+  { const Q=colRow.querySelector('#cols'),R=colRow.querySelector('#gutter'),stepper=(id,title,fn)=>{const inp=id==='cols'?Q:R,box=document.createElement('div');box.style.cssText='display:flex;gap:4px;align-items:center';inp.before(box);
+      const mk=(txt,d)=>{const b=document.createElement('button');b.type='button';b.textContent=txt;b.id=id+(d>0?'Plus':'Minus');b.title=title+(d>0?' 늘리기':' 줄이기');b.style.cssText='flex:none;width:30px;height:32px;padding:0;font-size:16px';b.onclick=()=>fn(d);return b};
+      inp.style.cssText+=';min-width:0;flex:1;text-align:center';box.append(mk('−',-1),inp,mk('+',1))};
+    stepper('cols','단 수',d=>setBookCols(Math.max(1,(getF('cols')||1)+d)));
+    stepper('gutter','간격',d=>{if(!bookGrid()){if(!(getF('cols')>1))return toast('단 수를 2 이상으로 먼저 정하세요');$('gridN').value=Math.round(getF('cols'))}
+      $('gutter').value=Math.max(0,Math.round(((S.manualG!=null?S.manualG:(getF('gutter')||0))+d*0.5)*2)/2);$('gutter').dispatchEvent(new Event('input'));saveIfCur()});
+    Q.placeholder='자동';R.placeholder='—';
+    const auto=el('<button type="button" class="sm" id="colsAuto" style="margin-top:6px" title="정해 둔 단 수를 풀고 쪽마다 다시 읽습니다">단 수 자동으로 되돌리기</button>');auto.onclick=async()=>{setBookCols(0);if(S.pages.length){const F=S.typeFit;await remeasureAll();if(F){S.typeFit=F;applyFit()}draw()}};colRow.appendChild(auto);
+    Q.addEventListener('input',()=>setBookCols(num(Q.value)));
+    R.addEventListener('input',()=>{if(!bookGrid()&&getF('cols')>1)$('gridN').value=Math.round(getF('cols'))},true);
+    R.addEventListener('input',()=>draw());
+    // 예전의 따로 있던 "이 책 격자" 줄은 숨긴다 (위 두 칸이 대신함)
+    const old=$('gnMinus').parentElement,note=old.nextElementSibling;old.style.display='none';if(note&&note.classList.contains('note'))note.style.display='none';
+  }
   F.appendChild($('gridRow'));
   ['layoutType','layoutFeat'].forEach(meta);
   // 글자
