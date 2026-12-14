@@ -11,6 +11,16 @@ function getKey() {
   try { return fs.readFileSync(path.join(__dirname, 'anthropic-key.txt'), 'utf8').trim(); } catch (e) { return ''; }
 }
 
+function refFont(id) {
+  const list = [];
+  if (id === 'myungjo') for (const root of ['C:/Program Files/Adobe', '/Applications']) {
+    let apps = []; try { apps = fs.readdirSync(root).filter(n => n.startsWith('Adobe InDesign')).sort().reverse(); } catch (e) {}
+    for (const a of apps) list.push(path.join(root, a, root === '/Applications' ? '' : 'Resources/Required/Fonts', 'AdobeMyungjoStd-Medium.otf'));
+  }
+  if (id === 'notoserif') list.push('C:/Windows/Fonts/NotoSerifCJKkr-Regular.otf', path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Windows/Fonts/NotoSerifCJKkr-Regular.otf'));
+  return list.find(p => fs.existsSync(p));
+}
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   if (u.pathname === '/api/page') {
@@ -93,6 +103,12 @@ http.createServer(async (req, res) => {
       send(200, { model, text, usage: j.usage || {} });
     } catch (e) { send(502, { error: String(e.message || e) }); }
     return;
+  }
+  // 겹쳐 맞추기용 비교 글꼴: 이 PC에 설치된 정해진 파일만 내보낸다
+  if (u.pathname === '/api/font') {
+    const file = refFont(u.searchParams.get('id'));
+    if (!file) { res.writeHead(404, { 'content-type': 'text/plain' }); res.end('no font'); return; }
+    res.writeHead(200, { 'content-type': 'font/otf' }); res.end(fs.readFileSync(file)); return;
   }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   res.end(fs.readFileSync(path.join(__dirname, 'index.html')));
