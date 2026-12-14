@@ -654,7 +654,9 @@ function autoMargins(m){
   // 정렬 판정: 오른쪽 끝이 한 선에 모이면 양끝, 왼쪽 끝만 모이면 좌측, 둘 다 아니면 중앙
   const alignOf=(ls,L,R)=>{
     if(ls.length<3)return null;const tol=0.8*res,n=ls.length;
-    const rj=ls.filter(x=>R-x.x1<=tol).length/n,lj=ls.filter(x=>x.x0-L<=tol).length/n;
+    const rj=ls.filter(x=>R-x.x1<=tol).length/n,lj=ls.filter(x=>x.x0-L<=Math.max(tol,4.5*res)).length/n;
+    const long=ls.filter(x=>x.x1-x.x0>=0.75*(R-L)),flush=long.filter(x=>R-x.x1<=tol).length;
+    if(lj>=0.7&&long.length>=3&&flush/long.length>=0.7)return '양끝 정렬';
     if(rj>=0.5&&lj>=0.5)return '양끝 정렬';if(lj>=0.5)return '좌측 정렬';if(rj>=0.5)return '우측 정렬';
     const c=ls.filter(x=>Math.abs((x.x0+x.x1)/2-(L+R)/2)<=1.2*res).length/n;return c>=0.6?'중앙 정렬':null};
   const headsL=body.filter(x=>x.role==='head');
@@ -908,7 +910,7 @@ function footerSplit(m){
   const segs=[];let s=-1,e=-1;
   for(let X=x0;X<=x1;X++){let v=0;for(let Y=y0;Y<=y1;Y++)v=Math.max(v,m.dk(X,Y));
     if(v>0.15){if(s<0)s=X;else if(X-e-1>=0.42*ht){segs.push([s,e]);s=X}e=X}}
-  if(s>=0)segs.push([s,e]);if(segs.length<2)return null;
+  if(s>=0)segs.push([s,e]);if(segs.length<2||Math.abs((L.x0+L.x1)/2-EW()/2)<0.12*EW())return null;
   const left=(L.x0+L.x1)/2<EW()/2,num=left?segs[0]:segs[segs.length-1],rest=left?segs.slice(1):segs.slice(0,-1);
   if(num[1]-num[0]+1>2.6*ht)return null;
   const box=(a,b)=>({x0:a/m.res,x1:(b+1)/m.res,y0:L.y0,y1:L.y1,role:'edge'});
@@ -943,7 +945,8 @@ function runAuto(){
     if(c.kind==='pn'){c.pnPt=snapPt((c.y1-c.y0)/PT/PN_K);c.label=`쪽번호 후보 · 크기 ${fmtN(c.pnPt)}pt (위치는 직접 지정)`}else c.label=''}
   const im=inkMap(),ft=footerSplit(im);
   if(ft)mg.cands=S.cands=[...mg.cands.filter(c=>c.y1<ft.L.y0||c.y0>ft.L.y1),ft.pn,ft.run];
-  const runs=mg.cands.filter(c=>c.kind==='run');
+  const runs=mg.cands.filter(c=>c.kind==='run'&&(c.y0>=0.86*EH()||c.y1<=0.1*EH()));
+  mg.cands.forEach(c=>{if(c.kind==='run'&&!runs.includes(c))c.label=''});
   if(runs.length){
     const c=[...runs].sort((a,b)=>(b.x1-b.x0)-(a.x1-a.x0))[0];
     const pt=c.pt==null?null:snapPt(c.pt);
@@ -1998,7 +2001,7 @@ function fixSides(){
   for(const i of B){if(inf[i].pr==='L')vote++;else if(inf[i].pr==='R')vote--}
   let aSide;
   if(vote>0)aSide='R';else if(vote<0)aSide='L';
-  else aSide='L';
+  else aSide='R';
   const bSide=aSide==='R'?'L':'R',want=new Map();
   A.forEach(i=>want.set(i,aSide));B.forEach(i=>want.set(i,bSide));
   if(vote!==0)inf.forEach((x,i)=>{if(!want.has(i)&&x.pr)want.set(i,x.pr)}); // 글이 적은 쪽(도판 쪽)은 쪽번호가 있는 쪽이 바깥
