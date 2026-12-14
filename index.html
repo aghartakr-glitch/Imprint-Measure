@@ -1029,7 +1029,7 @@ function eqBands(n,G){if(!(n>1))return [];const W=EW()-S.g.l-S.g.r,g=G!=null?G:0
 function colBands(){
   const g=bookGrid(),n=g?g.n:Math.round(getF('cols')||0),G=g&&g.G!=null?g.G:(getF('gutter')||0);
   // 글이 적은 쪽은 안·바깥 여백이 크게 읽히므로, 두 쪽 이상이 함께 가진 가장 좁은 여백을 책의 판면으로 쓴다
-  const common=k=>{const v=S.pages.filter(p=>p.inc&&p.vals&&p.vals[k]!=null).map(p=>p.vals[k]).sort((a,b)=>a-b);const i=v.findIndex((x,j)=>v[j+1]-x<=1.5);return i<0?null:v[i]};
+  const common=k=>sharedMin(S.pages.filter(p=>p.inc&&p.vals&&p.vals[k]!=null).map(p=>p.vals[k]).sort((a,b)=>a-b));
   const inner=common('mIn'),outer=common('mOut');
   if(inner==null||outer==null||!(n>1))return eqBands(n,G);
   const l=S.side==='L'?outer:inner,r=S.side==='L'?inner:outer,W=EW()-l-r,cw=(W-(n-1)*G)/n;
@@ -1898,8 +1898,11 @@ function renderPages(){
     row.append(cb,th,nm,sd,del);box.appendChild(row)});
   renderAgg();
 }
+// 안·바깥 여백: 글이 덜 찬 쪽은 여백이 넓게 읽힌다. 두 쪽 이상이 함께 가진 가장 좁은 값(1.5mm 안)이 판면이다
+function sharedMin(v){const i=v.findIndex((x,j)=>v[j+1]-x<=1.5);if(i<0)return null;const c=v.filter(x=>x>=v[i]&&x-v[i]<=1.5);return c[(c.length-1)>>1]}
 function aggOf(inc,k){
   const v=inc.map(p=>p.vals[k]).filter(x=>x!=null).sort((a,b)=>a-b);if(!v.length)return null;
+  if(k==='mIn'||k==='mOut'){const m=sharedMin(v);if(m!=null)return m}
   const n=v.length;return n%2?v[(n-1)/2]:(k==='cols'?v[n/2-1]:(v[n/2-1]+v[n/2])/2);
 }
 // 튀는 쪽 빼기: 핵심 항목 중 2개 이상이 중앙값과 크게 다른 쪽(장 시작 쪽·도판 쪽 등)을 합치기에서 뺀다
