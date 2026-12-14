@@ -1026,14 +1026,18 @@ function syncGridPages(){
   renderAgg&&renderAgg();
 }
 function eqBands(n,G){if(!(n>1))return [];const W=EW()-S.g.l-S.g.r,g=G!=null?G:0,cw=(W-(n-1)*g)/n;if(!(cw>2))return [];return Array.from({length:n},(_,i)=>[S.g.l+i*(cw+g),S.g.l+i*(cw+g)+cw])}
-function colBands(){
+function colBands(){ // 단은 항상 지금의 여백선(주황) 안을 나눈다 — 선을 끌면 같이 움직인다
   const g=bookGrid(),n=g?g.n:Math.round(getF('cols')||0),G=g&&g.G!=null?g.G:(getF('gutter')||0);
-  // 글이 적은 쪽은 안·바깥 여백이 크게 읽히므로, 두 쪽 이상이 함께 가진 가장 좁은 여백을 책의 판면으로 쓴다
-  const common=k=>sharedMin(S.pages.filter(p=>p.inc&&p.vals&&p.vals[k]!=null).map(p=>p.vals[k]).sort((a,b)=>a-b));
+  return eqBands(n,G);
+}
+// 글이 덜 찬 쪽은 안·바깥 여백선이 판면보다 안쪽에 잡힌다. 단을 정할 때 그런 쪽의 선을 책 공통 여백으로 넓혀 둔다
+function widenShortPages(){
+  if(S.pages.length<2)return;saveIfCur();
+  const common=k=>sharedMin(S.pages.filter(p=>p.inc&&p.vals[k]!=null).map(p=>p.vals[k]).sort((a,b)=>a-b));
   const inner=common('mIn'),outer=common('mOut');
-  if(inner==null||outer==null||!(n>1))return eqBands(n,G);
-  const l=S.side==='L'?outer:inner,r=S.side==='L'?inner:outer,W=EW()-l-r,cw=(W-(n-1)*G)/n;
-  return cw>2?Array.from({length:n},(_,i)=>[l+i*(cw+G),l+i*(cw+G)+cw]):[];
+  for(const p of S.pages){const R=p.side==='R';
+    for(const[key,id,c]of[[R?'l':'r','mIn',inner],[R?'r':'l','mOut',outer]])if(c!=null&&p.vals[id]!=null&&p.g[key]>c+3){p.g={...p.g,[key]:c};p.vals[id]=c}}
+  const p=S.pages[S.cur];if(p){S.g={...p.g};setField('mIn',p.vals.mIn,true);setField('mOut',p.vals.mOut,true)}
 }
 // 단 수를 정하면 책 전체에 바로 적용 (다시 재지 않는다). 0·빈칸이면 쪽마다 자동
 function setBookCols(n){
@@ -1042,7 +1046,7 @@ function setBookCols(n){
   if(n>1&&S.manualG==null){const ci=S.colInfo;S.manualG=ci&&ci.cols===n&&ci.gutter>=2?Math.round(ci.gutter*2)/2:5}
   setField('cols',n,false);setField('gutter',n>1?S.manualG:'',false);
   if(!mv('layoutType')||$('m_layoutType').classList.contains('auto'))setM('layoutType','본문 '+n+'단',true);
-  syncGridPages();saveIfCur();draw();
+  syncGridPages();saveIfCur();if(n>1){widenShortPages();renderAgg()}draw();
 }
 function applyGrid(r){
   const g0=bookGrid();if(!g0)return false;
