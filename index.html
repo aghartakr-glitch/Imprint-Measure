@@ -874,7 +874,8 @@ const trackAdv=()=>{const e=$('trackRef');return e?+e.value:1};
 const trackOf=(pitch,size)=>Math.round((pitch/size-trackAdv())*200)*5;
 const halfPt=v=>Math.abs(v-Math.round(v))<=0.4?Math.round(v):Math.round(v*2)/2;
 function pickSize(raw,pitch){
-  const ok=[];for(let c=Math.ceil((raw-0.45)*2)/2;c<=raw+0.45;c+=0.5){const t=(pitch/c-trackAdv())*1000;if(t>=-80&&t<=15)ok.push(c)}
+  const near=lo=>{const ok=[];for(let c=Math.ceil((raw-lo)*2)/2;c<=raw+0.45;c+=0.5){const t=(pitch/c-trackAdv())*1000;if(t>=-80&&t<=15)ok.push(c)}return ok};
+  let ok=near(0.45);if(!ok.length)ok=near(0.75);
   if(ok.length)return ok.sort((a,b)=>Math.abs(a-raw)-Math.abs(b-raw))[0];
   return Math.abs(raw-Math.round(raw))<=0.35?Math.round(raw):Math.round(raw*2)/2;
 }
@@ -1553,7 +1554,7 @@ $('btnRecCopy').onclick=()=>copyText(REC.map(r=>outRow(r.row).join('\t')).join('
 $('btnRecClear').onclick=()=>{REC=[];saveRec();renderRec()};
 $('btnReset').onclick=()=>{S.ov={};S.ovM={};S.pnBookManual=false;setManual([]);
   document.querySelectorAll('aside input[type=text],aside input[type=number],aside textarea').forEach(e=>{e.value='';e.classList.remove('auto')});
-  ['pnV','pnH'].forEach(i=>$(i).value='');$('gridN').value='';S.gVotes={};S.manualG=null;$('fmt').value='';$('preset').value='';$('bookInfo').textContent='';S.fit=null;if($('fitOut'))$('fitOut').textContent='';$('aspectWarn').textContent='';
+  ['pnV','pnH'].forEach(i=>$(i).value='');$('gridN').value='';S.gVotes={};S.manualG=null;$('fmt').value='';$('preset').value='';$('bookInfo').textContent='';S.typeFit=null;if($('fitOut'))$('fitOut').textContent='';$('aspectWarn').textContent='';
   S.cols=[];S.cands=[];S.pn=null;S.ruler=[];$('rulerOut').innerHTML='';draw();toast('초기화됨')};
 renderRec();
 
@@ -2056,7 +2057,7 @@ function fixOpeners(){
   return done.size;
 }
 function fixTrack(){
-  if(S.fit){applyFit();return}
+  if(S.typeFit){applyFit();return}
   if(S.pages.length<2)return;saveIfCur();
   const ps=S.pages.filter(p=>p.inc&&p.pm);if(!ps.length)return;
   const wm=k=>{const a=ps.flatMap(p=>Array(p.pm.n).fill(p.pm[k])).sort((x,y)=>x-y);return a[a.length>>1]};
@@ -2141,11 +2142,11 @@ async function fitType(data,fam,px1,size0,pitch0){ // px1: 원본에서 1pt가 �
   const c=best;for(const ds of [-0.25,0,0.25])for(const dp of [-0.005,0,0.005])await tryAt(c.size+ds,c.pitch*(1+dp));
   // 0.5pt 단위로 맞춘다. 겹침은 크기 차이에 둔해서, 거의 같게 겹치는 크기들 중에서는 본문에 흔한 자간(-40 안팎)에 가까운 쪽을 고른다
   const cand=[];for(let size=Math.floor(best.size*2)/2-0.5;size<=Math.ceil(best.size*2)/2+0.5;size+=0.5){let top=null;for(const dp of [-0.01,-0.005,0,0.005,0.01]){const v=await score(size,best.pitch*(1+dp),blur);if(!top||v>top.v)top={size,pitch:best.pitch*(1+dp),v}}top.track=Math.round((top.pitch/size-adv)*200)*5;cand.push(top)}
-  const max=Math.max(...cand.map(c=>c.v)),fin=cand.filter(c=>c.v>=max-0.012).sort((a,b)=>Math.abs(a.track+40)-Math.abs(b.track+40))[0];
-  return {size:fin.size,track:fin.track,score:fin.v,pitch:fin.pitch,blur,cand:cand.map(c=>[c.size,c.track,+c.v.toFixed(3)])};
+  const sane=cand.filter(c=>c.track>=-80&&c.track<=15),pool=sane.length?sane:cand,max=Math.max(...pool.map(c=>c.v)),top=cand.reduce((a,b)=>b.v>a.v?b:a),fin=pool.filter(c=>c.v>=max-0.012).sort((a,b)=>Math.abs(a.track+40)-Math.abs(b.track+40))[0];
+  return {size:fin.size,track:fin.track,score:fin.v,pitch:fin.pitch,blur,otherFont:top.v-fin.v>0.03,cand:cand.map(c=>[c.size,c.track,+c.v.toFixed(3)])};
 }
 function applyFit(){
-  const F=S.fit,size=S.ov.fs||F.size,tr=S.ov.track!=null?S.ov.track:trackOf(F.pitch,size);
+  const F=S.typeFit,size=S.ov.fs||F.size,tr=S.ov.track!=null?S.ov.track:trackOf(F.pitch,size);
   saveIfCur();S.pages.forEach(p=>{p.vals.track=tr;if(!(p.manual||[]).includes('fs'))p.vals.fs=size});
   setField('track',tr,true);if(!$('fs').dataset.manual)setField('fs',size,true);renderAgg();
 }
@@ -2178,7 +2179,7 @@ async function runFit(given){ // given: 글줄 글자를 직접 넘길 때
     const px1=ppm().x*PT/(S.calPt||1),F=await fitType(data,fam,px1,m.size,m.pitch);
     if(back>=0&&back!==S.cur)await openPage(back);
     if(F.score<0.6)throw new Error('원본과 잘 겹치지 않아 적용하지 않았습니다 (겹침 '+Math.round(F.score*100)+'%). 비교 글꼴을 바꿔 보세요');
-    S.fit=F;applyFit();say('겹쳐 맞춤: '+F.size+'pt · 자간 '+F.track+' · 겹침 '+Math.round(F.score*100)+'%'+cost);
+    S.typeFit=F;applyFit();say('겹쳐 맞춤: '+F.size+'pt · 자간 '+F.track+' · 겹침 '+Math.round(F.score*100)+'%'+(F.otherFont?' · 원본 글꼴의 글자 면이 비교 글꼴보다 커 보여, 크기는 자간이 무리 없는 값으로 정했습니다':'')+cost);
     return F;
   }catch(e){say('글자 겹쳐 맞추기 실패: '+e.message);return null}
   finally{S.busy=false}
@@ -2187,7 +2188,7 @@ async function runFit(given){ // given: 글줄 글자를 직접 넘길 때
 // 판형은 책 전체에 하나: 판형이 새로 정해지면(직접 입력·책 링크·AI·자주 쓰는 판형) 쪽 목록의 모든 쪽을 다시 잰다
 const fmtKey=v=>{const p=parseFmt(v||'');return p&&p[0]>0&&p[1]>0?p.join('x'):''};
 async function remeasureAll(){
-  const v=$('fmt').value,back=Math.max(0,S.cur);S.busy=true;S.fit=null;
+  const v=$('fmt').value,back=Math.max(0,S.cur);S.busy=true;S.typeFit=null;
   try{for(let i=0;i<S.pages.length;i++){
       await openPage(i);$('fmt').value=v;S.bookFmt=fmtKey(v);S.crop=null;$('cropMode').value='';S.ignoreAspect=false;applyFmt();checkAspect();
       const name=S.pages[i].name.replace(/ (\((세로|가로) 잘림 추정\)|⚠판형 확인)$/,'');
@@ -2276,7 +2277,7 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   one('fs','글자 크기 (pt)','U',pick('지정','sz_fs',null,'본문 글자 한 줄을 네모로 감싸세요'));
   one('lh','행간 (pt)','V',pick('지정','ruler','lh','두 줄의 같은 위치(기준선) 두 곳을 차례로 클릭하세요'));
   const ref=el('<select id="trackRef" title="자간은 글꼴의 글자 폭에 따라 달라집니다. InDesign에서 비교할 글꼴을 고르세요"><option value="1">Adobe 명조 기준</option><option value="0.966">본명조(Noto Serif CJK) 기준</option></select>');
-  ref.onchange=()=>{S.fit=null;$('fitOut').textContent='';if(S.pages.length>1)fixTrack();else if(S.pm){const sz=S.ov.fs||pickSize(S.pm.raw,S.pm.pitch);if(!$('fs').dataset.manual)setField('fs',sz,true);if(!S.ov.track)setField('track',trackOf(S.pm.pitch,sz),true)}};
+  ref.onchange=()=>{S.typeFit=null;$('fitOut').textContent='';if(S.pages.length>1)fixTrack();else if(S.pm){const sz=S.ov.fs||pickSize(S.pm.raw,S.pm.pitch);if(!$('fs').dataset.manual)setField('fs',sz,true);if(!S.ov.track)setField('track',trackOf(S.pm.pitch,sz),true)}};
   const trackRow=one('track','자간','W',ref);
   const fitRow=el('<div class="mf"><button type="button" class="sm" id="btnFit" title="본문 글줄을 AI가 읽고, 비교 글꼴로 다시 그려 원본에 겹쳐 크기·자간을 잽니다 (유료, 키 필요)">글자 겹쳐 맞추기 (AI)</button><div id="fitOut" style="font-size:12px;color:var(--mute);margin-top:4px"></div></div>');
   trackRow.after(fitRow);fitRow.querySelector('#btnFit').onclick=()=>runFit();
