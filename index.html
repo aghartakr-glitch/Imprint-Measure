@@ -471,7 +471,7 @@ function analysePdfText(){
     tr.innerHTML=`<td>${fmtN(o.size)}pt</td><td>${o.chars}</td><td style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></td><td></td>`;
     tr.children[2].textContent=o.sample;
     for(const[l,id]of[['글자','fs'],['소제목','subt'],['면주','run'],['주석','note'],['쪽번호','pnSize']]){
-      const b=document.createElement('button');b.className='sm';b.textContent=l;b.onclick=()=>{setField(id,o.size,true);toast(`${l} = ${fmtN(o.size)}pt`)};tr.lastChild.appendChild(b)}
+      const b=document.createElement('button');b.className='sm';b.textContent=l;b.onclick=()=>{setField(id,o.size,true);ovSet(id);toast(`${l} = ${fmtN(o.size)}pt`)};tr.lastChild.appendChild(b)}
     tb.appendChild(tr);
   }
   $('pdfCard').hidden=false;
@@ -1006,7 +1006,7 @@ function pickLine(p){
   const pt=snapPt(best.pt);
   const b=document.createElement('b');b.textContent=`이 줄: 약 ${fmtN(pt)}pt (줄 높이 ${fmtN(+(best.y1-best.y0).toFixed(2))}mm) → `;box.appendChild(b);
   for(const[l,id]of[['글자','fs'],['소제목','subt'],['주석','note'],['면주','run'],['쪽번호 크기','pnSize']]){
-    const bt=document.createElement('button');bt.className='sm';bt.textContent=l;bt.onclick=()=>{setField(id,pt,true);toast(`${l} = ${fmtN(pt)}pt`)};box.appendChild(bt);box.appendChild(document.createTextNode(' '))}
+    const bt=document.createElement('button');bt.className='sm';bt.textContent=l;bt.onclick=()=>{setField(id,pt,true);ovSet(id);toast(`${l} = ${fmtN(pt)}pt`)};box.appendChild(bt);box.appendChild(document.createTextNode(' '))}
 }
 // 책 전체 격자: 한 책은 모든 쪽의 단 수와 단 간격(거터)이 같다. 단 수는 사용자가 정하고,
 // 간격은 직접 입력한 값 > 이 책에서 단 수가 맞게 읽힌 쪽들의 중앙값 > 이 쪽에서 읽은 값 순으로 하나만 쓴다.
@@ -1147,7 +1147,9 @@ function inputsToGuides(){
 ['cols','gutter','fs','lh','track','subt','run','note','pnSize','pnLX','pnLY','pnRX','pnRY'].forEach(id=>$(id).addEventListener('input',()=>{$(id).classList.remove('auto');if($(id).value==='')delete $(id).dataset.manual;else $(id).dataset.manual='1';if(OVK.includes(id))ovSet(id)}));
 // 한 책은 쪽이 달라도 같은 값: 사용자가 직접 정한 값은 책 전체에 적용한다 (쪽을 넘겨도, 자동 측정을 다시 해도 유지)
 const OVK=['fs','lh','track','subt','run','note','pnSize'];S.ov={};
-function ovSet(id){if(id==='fs'&&S.pitch&&!S.ov.track){const v=getF('fs');if(v)setField('track',trackOf(S.pitch,v),true)}if(getF(id)==null)delete S.ov[id];else{S.ov[id]=getF(id);$(id).dataset.manual='1'}}
+function ovSet(id){if(id==='fs'&&S.pitch&&!S.ov.track){const v=getF('fs');if(v)setField('track',trackOf(S.pitch,v),true)}if(getF(id)!=null){S.ov[id]=getF(id);$(id).dataset.manual='1'}else if(['subt','run','note','pnSize'].includes(id)){S.ov[id]='';$(id).dataset.manual='1'}else delete S.ov[id];bookSet(id)}
+function bookSet(id){if(S.ov[id]==null||!S.pages.length)return;for(const p of S.pages){p.vals[id]=ovVal(id);if(id==='fs'&&!S.ov.track&&S.pitch&&getF('track')!=null)p.vals.track=getF('track')}renderAgg()}
+const ovVal=id=>S.ov[id]===''?null:S.ov[id];
 function applyOv(){for(const id of OVK)if(S.ov[id]!=null){setField(id,S.ov[id],false);$(id).dataset.manual='1'}}
 const sfx=(id,v,a)=>{if(!$(id).dataset.manual)setField(id,v,a)};
 function setManual(ids){for(const id of ['subt','note','run','fs','pnSize'])if((ids||[]).includes(id))$(id).dataset.manual='1';else delete $(id).dataset.manual}
@@ -1354,7 +1356,7 @@ function showRuler(){
   const box=$('rulerOut');box.innerHTML='';
   const bold=document.createElement('b');bold.textContent=`${fmtN(+mm.toFixed(2))}mm = ${fmtN(+pt.toFixed(2))}pt → `;box.appendChild(bold);
   for(const[l,id]of[['글자','fs'],['행간','lh'],['소제목','subt'],['면주','run'],['주석','note'],['쪽번호 크기','pnSize']]){
-    const bt=document.createElement('button');bt.className='sm';bt.textContent=l;bt.onclick=()=>{setField(id,rnd(pt),false);toast(`${l} = ${fmtN(rnd(pt))}pt`)};box.appendChild(bt);box.appendChild(document.createTextNode(' '))}
+    const bt=document.createElement('button');bt.className='sm';bt.textContent=l;bt.onclick=()=>{setField(id,rnd(pt),false);ovSet(id);toast(`${l} = ${fmtN(rnd(pt))}pt`)};box.appendChild(bt);box.appendChild(document.createTextNode(' '))}
   const m2=document.createElement('button');m2.className='sm';m2.textContent='열 간격(mm)';m2.onclick=()=>{setField('gutter',rnd(mm),false)};box.appendChild(m2);
   const p=document.createElement('div');p.className='note';p.textContent='글자 크기는 한글 한 글자 높이(전각)를 재면 pt와 거의 같습니다. 행간은 두 줄의 같은 위치(기준선) 사이를 재세요.';box.appendChild(p);
 }
@@ -1859,6 +1861,7 @@ function thumbOf(){
 }
 function snapshot(name,inc){
   const vals={};for(const[k]of AGG_KEYS)vals[k]=getF(k);
+  for(const id of OVK)if(S.ov[id]!=null)vals[id]=ovVal(id);
   const pdfPg=S.pdf&&!S.halfImg?S.pdfPageNo:null;
   return {name,inc:inc!==false,halfImg:!!S.halfImg,thumb:thumbOf(),img:pdfPg?null:S.img,doc:pdfPg?S.pdf:null,pdfPage:pdfPg,iw:S.iw,ih:S.ih,page:{...S.page},side:S.side,rawG:S.rawG,crop:S.crop,
     manual:['subt','note','run','fs','pnSize'].filter(id=>$(id).dataset.manual),fmt:$('fmt').value,g:{...S.g},vals,cands:S.cands,cols:S.cols,roleBoxes:S.roleBoxes,lineInfos:S.lineInfos,bodyRows:S.bodyRows,bodyB:S.bodyB,pm:S.pm};
@@ -2429,6 +2432,12 @@ button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
   document.addEventListener('wheel',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number'&&document.activeElement===t)t.blur()},{passive:true});
   // 칸을 누르면 전체 선택 → 바로 덮어쓰기
   document.addEventListener('focusin',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='text')&&!t.readOnly)setTimeout(()=>{try{t.select()}catch(_){}},0)});
+  // 첫 클릭에서 마우스를 떼도 전체 선택이 풀리지 않게
+  let first=null;
+  document.addEventListener('mousedown',e=>{const t=e.target;first=t&&t.tagName==='INPUT'&&(t.type==='number'||t.type==='text')&&document.activeElement!==t?t:null},true);
+  document.addEventListener('mouseup',e=>{if(first&&first===e.target)e.preventDefault();first=null},true);
+  // 수치 칸에서 Delete 는 커서 위치와 상관없이 값을 통째로 지운다 (한 글자씩은 Backspace)
+  for(const id of ['fs','lh','track','subt','run','note','pnSize'])$(id).addEventListener('keydown',e=>{if(e.key!=='Delete'||e.ctrlKey||e.metaKey||e.altKey)return;e.preventDefault();e.target.value='';e.target.dispatchEvent(new Event('input',{bubbles:true}))});
   // 입력칸 맞춤법 밑줄·자동완성 끄기
   document.querySelectorAll('input[type=text],textarea').forEach(e=>{e.spellcheck=false;if(e.type!=='password')e.autocomplete='off'});
   // 작업 중 실수로 창을 닫거나 새로고침하면 경고 (쪽 목록이 사라짐)
