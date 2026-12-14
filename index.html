@@ -1841,7 +1841,7 @@ async function openPage(i){
     await renderPdfPage(e.pdfPage,false)}
   else{S.pdf=null;S.pdfItems=null;S.pdfPt=null;S.pdfSizesList=[];$('pdfPageBox').hidden=true;$('pdfBatch').hidden=true;$('pdfCard').hidden=true;
     S.cur=-1;S.img=e.img;S.iw=e.iw;S.ih=e.ih;$('wrap').classList.add('has')}
-  S.cur=i;S.halfImg=!!e.halfImg;S.page={...e.page};setSideUI(e.side);S.crop=e.crop;$('cropMode').value=e.crop||'';$('fmt').value=e.fmt;
+  S.cur=i;S.halfImg=!!e.halfImg;S.page={...e.page};setSideUI(e.side);S.crop=e.crop;$('cropMode').value=e.crop||'';$('fmt').value=e.fmt||$('fmt').value;S.bookFmt=fmtKey($('fmt').value)||S.bookFmt;
   const p=parseFmt(e.fmt);if(p){S.W=p[0];S.H=p[1]}
   for(const[k]of AGG_KEYS)setField(k,e.vals[k],false);
   setManual(e.manual);applyOv();
@@ -2061,11 +2061,31 @@ function fixTrack(){
   if(S.cur>=0){setField('track',tr,true);if(!$('fs').dataset.manual)setField('fs',size,true)}S.pitch=P;renderAgg();
 }
 // 여러 장을 한꺼번에 던지면 모두 쪽 목록에 들어가고, 화면에서 ◀ ▶(또는 ← →)로 넘겨 본다
+// 판형은 책 전체에 하나: 판형이 새로 정해지면(직접 입력·책 링크·AI·자주 쓰는 판형) 쪽 목록의 모든 쪽을 다시 잰다
+const fmtKey=v=>{const p=parseFmt(v||'');return p&&p[0]>0&&p[1]>0?p.join('x'):''};
+async function remeasureAll(){
+  const v=$('fmt').value,back=Math.max(0,S.cur);S.busy=true;
+  try{for(let i=0;i<S.pages.length;i++){
+      await openPage(i);$('fmt').value=v;S.bookFmt=fmtKey(v);S.crop=null;$('cropMode').value='';S.ignoreAspect=false;applyFmt();checkAspect();
+      const name=S.pages[i].name.replace(/ (\((세로|가로) 잘림 추정\)|⚠판형 확인)$/,'');
+      if(S.aspectBad){const sg=suggestCrop();if(sg){setCrop(sg);S.pages[i].name=name+(sg==='v'?' (세로 잘림 추정)':' (가로 잘림 추정)')}else{S.pages[i].name=name+' ⚠판형 확인';continue}}else S.pages[i].name=name;
+      runAuto();saveIfCur();await new Promise(r=>setTimeout(r,0));}
+    fixOpeners();fixTrack();await openPage(Math.min(back,S.pages.length-1));
+    toast(`판형 ${v} — 쪽 ${S.pages.length}장을 모두 다시 쟀습니다`);
+  }finally{S.busy=false}
+}
+let fmtSeen='',fmtAt=0; // 숫자를 치는 도중에는 기다렸다가, 1.2초 동안 그대로면 반영
+setInterval(()=>{
+  if(S.busy)return;
+  const key=fmtKey($('fmt').value);if(!key||key===S.bookFmt)return;
+  if(key!==fmtSeen){fmtSeen=key;fmtAt=Date.now();return}if(Date.now()-fmtAt<1200)return;S.bookFmt=key;
+  if(S.pages.some(p=>fmtKey(p.fmt)!==key))remeasureAll();
+},400);
 async function openFiles(fs){
   fs=[...fs].filter(Boolean);if(!fs.length)return;
   if(fs.length>1&&fs.every(f=>!/pdf/i.test(f.type+f.name))){
     fs.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-    const start=S.pages.length;await batchImages(fs);const nop=fixOpeners();fixTrack();if(S.pages.length>start)await openPage(start);
+    const start=S.pages.length;S.busy=true;let nop;try{await batchImages(fs);nop=fixOpeners();fixTrack()}finally{S.busy=false}if(S.pages.length>start)await openPage(start);
     if(nop||S.sidesFixed)toast(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음 · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다`);
   }else loadFile(fs[0]);
 }
