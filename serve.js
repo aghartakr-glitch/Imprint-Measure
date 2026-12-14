@@ -18,6 +18,7 @@ function refFont(id) {
     for (const a of apps) list.push(path.join(root, a, root === '/Applications' ? '' : 'Resources/Required/Fonts', 'AdobeMyungjoStd-Medium.otf'));
   }
   if (id === 'notoserif') list.push('C:/Windows/Fonts/NotoSerifCJKkr-Regular.otf', path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Windows/Fonts/NotoSerifCJKkr-Regular.otf'));
+  if (id === 'notosans') for (const dir of ['C:/Windows/Fonts', path.join(process.env.LOCALAPPDATA || '', 'Microsoft/Windows/Fonts')]) list.push(path.join(dir, 'NotoSansCJKkr-Regular.otf'), path.join(dir, 'NotoSansKR-Regular.otf'), path.join(dir, 'NotoSansKR-Regular.ttf'));
   return list.find(p => fs.existsSync(p));
 }
 

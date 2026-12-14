@@ -623,7 +623,7 @@ function autoMargins(m){
   for(const L of lines)L.role=L.rule?'rule':(B==null?'body':((fb?(L.pt>1.35*B&&L.s<0.85*h&&(L.leafN||0)<3&&(L.x1==null||(L.x1-L.x0)>=3.5*(L.e-L.s+1))):L.pt>1.2*B)?'head':(L.pt<0.88*B?'small':'body')));
   // 색 박스 안의 글자("1-1", 제목 막대)는 크기가 본문과 같아도 소제목이다. 한글 없이 숫자·기호뿐인 짧은 것은 숫자 높이 비율로 환산한다
   if(!fb)for(const L of lines)if(!L.rule&&(m.boxes||[]).some(b=>L.s>=b.y0-res&&L.e<=b.y1+res&&L.x0>=b.x0-res&&L.x1<=b.x1+res)){
-    L.role='head';if((L.x1-L.x0+1)<=10*res)L.pt=(L.e-L.s+1)/res/PT/PN_K*(S.calPt||1)}
+    L.role='head';if((L.x1-L.x0+1)<=10*res)L.pt=(L.e-L.s+1)/res/PT/PN_K*calK()}
   // 본문보다 큰 글(제목·장 제목·"해제" 같은 표제)은 면주·쪽번호가 아니라 제목이다 → 여백 기준에 들어간다
   const isCand=(L,gap)=>L.role!=='head'&&L.role!=='rule'&&!(B!=null&&L.pt!=null&&L.pt>1.08*B)&&(L.e-L.s+1)<=7*res&&(L.x1-L.x0+1)<=0.6*maxW&&gap>=thr;
   let i0=0,i1=lines.length-1;const cand=[];
@@ -763,14 +763,14 @@ function lhFsOf(m,p0){
   const sm=new Float32Array(n);for(let y=0;y<n;y++){let s=0,k=0;for(let d=-1;d<=1;d++){const j=y+d;if(j>=0&&j<n){s+=p[j];k++}}sm[y]=s/k}
   const sorted=[...sm].sort((a,b)=>a-b),p95=sorted[Math.floor(n*0.95)]||0;
   if(p95>0){const thr=0.3*p95,th=[];let run=0;for(let y=0;y<=n;y++){if(y<n&&sm[y]>thr)run++;else{if(run>=2)th.push(run);run=0}}
-    if(th.length>=3){th.sort((a,b)=>a-b);out.fs=th[Math.floor(th.length/2)]/res/PT/BAND_K*(S.calPt||1)}}
+    if(th.length>=3){th.sort((a,b)=>a-b);out.fs=th[Math.floor(th.length/2)]/res/PT/BAND_K*calK()}}
   return out.lh||out.fs?out:null;
 }
 // 한 글줄의 글자 크기(pt) 추정. 가는 선(구분선)은 null.
 function lineSizePt(m,L){
   const ext=(L.e-L.s+1)/m.res; // 한 글줄의 잉크 전체 높이(mm) ≈ 0.93 × 글자 크기
   if(ext<0.7)return null;
-  return ext/PT/0.93*(S.calPt||1);
+  return ext/PT/0.93*calK();
 }
 function snapPt(pt){
   if(S.pdfSizesList.length){let bs=null,bd=1e9;for(const o of S.pdfSizesList){const d=Math.abs(o.size-pt);if(d<bd){bd=d;bs=o.size}}if(bs!=null&&bd<=pt*0.15)return bs}
@@ -802,7 +802,7 @@ function measureTypo(m){
   const sorted=[...sm].sort((a,b)=>a-b),p95=sorted[Math.floor(n*0.95)]||0;
   if(p95>0){const thr=0.3*p95,th=[];let run=0;
     for(let y=0;y<=n;y++){if(y<n&&sm[y]>thr)run++;else{if(run>=2)th.push(run);run=0}}
-    if(th.length>=3){th.sort((a,b)=>a-b);out.fs=th[Math.floor(th.length/2)]/res/PT/BAND_K*(S.calPt||1)}}
+    if(th.length>=3){th.sort((a,b)=>a-b);out.fs=th[Math.floor(th.length/2)]/res/PT/BAND_K*calK()}}
   const cn=x1-x0,cp=new Float32Array(cn);
   for(let y=y0;y<y1;y++){if(br&&!br[y])continue;const o=y*w;for(let x=0;x<cn;x++)cp[x]+=ink[o+x0+x]}
   let cm=0;for(const v of cp)cm=Math.max(cm,v);
@@ -870,7 +870,11 @@ function inkHeight(m,x0,x1,y0,y1){
   let a=0;while(a<rows.length&&rows[a]<0.1)a++;let b=rows.length-1;while(b>0&&rows[b]<0.1)b--;
   return b>a?b-a-1+Math.min(1,rows[a]/0.6)+Math.min(1,rows[b]/0.6):0;
 }
-const trackAdv=()=>{const e=$('trackRef');return e?+e.value:1};
+// 비교 기준 글꼴: adv = 한글 한 글자 폭(em), ink = 같은 크기에서 글자 높이의 명조 대비 비율
+const REF={myungjo:{adv:1,ink:1},notoserif:{adv:0.966,ink:1},notosans:{adv:0.92,ink:0.967}};
+const refId=()=>{const e=$('trackRef');return e&&REF[e.value]?e.value:'myungjo'};
+const trackAdv=()=>REF[refId()].adv;
+const calK=()=>(S.calPt||1)/REF[refId()].ink; // 크기 환산 보정 (사용자 보정 × 글꼴 높이)
 const trackOf=(pitch,size)=>Math.round((pitch/size-trackAdv())*200)*5;
 const halfPt=v=>Math.abs(v-Math.round(v))<=0.4?Math.round(v):Math.round(v*2)/2;
 function pickSize(raw,pitch){
@@ -900,7 +904,7 @@ function hangulMetrics(m){
   const pa=peak(ac,pk),pe=ek<0?null:peak(ed,ek),em=ht/m.res/PT;
   // 획 가장자리 방식이 잉크량 방식과 크게 다르면(1.6% 넘게) 믿지 않고, 잉크량 값에서 알려진 치우침(0.8%)을 뺀다
   const pitch=pe!=null&&Math.abs(pe-pa)<=0.016*em?pe:pa-0.008*em;
-  const raw=ht/m.res/PT/0.975*(S.calPt||1)*yFix(),size=pickSize(raw,pitch),track=trackOf(pitch,S.ov.fs||size);
+  const raw=ht/m.res/PT/0.975*calK()*yFix(),size=pickSize(raw,pitch),track=trackOf(pitch,S.ov.fs||size);
   const tops=li.map(l=>l.y0).sort((a,b)=>a-b),df=[];for(let i=1;i<tops.length;i++){const v=(tops[i]-tops[i-1])/PT;if(v>size*1.1&&v<size*2.8)df.push(v)}
   df.sort((a,b)=>a-b);const md=df[df.length>>1],near=df.filter(v=>Math.abs(v/md-1)<=0.08),lh=df.length>=3?halfPt(near.reduce((a,b)=>a+b,0)/near.length*yFix()):null;
   return track<-150||track>100?null:{size,track,lh,pitch,raw,n:li.length};
@@ -920,7 +924,7 @@ function footerSplit(m){
   if(num[1]-num[0]+1>2.6*ht)return null;
   const box=(a,b)=>({x0:a/m.res,x1:(b+1)/m.res,y0:L.y0,y1:L.y1,role:'edge'});
   const half=v=>Math.round(v*2)/2,nh=inkHeight(m,num[0],num[1],y0,y1),rh=inkHeight(m,rest[0][0],rest[rest.length-1][1],y0,y1);
-  const pnPt=half(nh/m.res/PT/0.73*(S.calPt||1)*yFix()),runPt=halfPt(rh/m.res/PT/0.93*(S.calPt||1)*yFix());
+  const pnPt=half(nh/m.res/PT/0.73*calK()*yFix()),runPt=halfPt(rh/m.res/PT/0.93*calK()*yFix());
   if(pnPt<4.5||pnPt>20)return null;
   return {L,pn:{...box(num[0],num[1]),pt:null,kind:'pn',pnPt,label:'쪽번호 후보 · 크기 '+fmtN(pnPt)+'pt (위치는 직접 지정)'},
     run:{...box(rest[0][0],rest[rest.length-1][1]),pt:runPt,kind:'run',label:''}};
@@ -932,7 +936,7 @@ function runAuto(){
   const m=buildMask(),mg=autoMargins(m);
   if(!mg){toast('본문을 찾지 못했습니다');return}
   const feet=mg.notes.filter(n=>n.y0>=0.88*EH()&&n.y1-n.y0<=5);
-  if(feet.length){mg.notes=mg.notes.filter(n=>!feet.includes(n));for(const n of feet)mg.cands.push({...n,pt:halfPt((n.y1-n.y0)/PT/0.93*(S.calPt||1)*yFix()),role:'edge',c:{edgeKind:'run'}})}
+  if(feet.length){mg.notes=mg.notes.filter(n=>!feet.includes(n));for(const n of feet)mg.cands.push({...n,pt:halfPt((n.y1-n.y0)/PT/0.93*calK()*yFix()),role:'edge',c:{edgeKind:'run'}})}
   applyOv();pushUndo();S.g={t:mg.t,b:mg.b,l:mg.l,r:mg.r};S.rawG={l:mg.l,r:mg.r};
   {const o=S.ovM||{},Rr=S.side==='R'; // 직접 정한 여백이 있으면 그 값을 쓴다 (측정값으로 되돌리지 않음)
     if(o.mT!=null)S.g.t=o.mT;if(o.mB!=null)S.g.b=o.mB;
@@ -944,7 +948,7 @@ function runAuto(){
   const msg=[],sf=(id,v,a)=>{if(!$(id).dataset.manual)setField(id,v,a)};
   if(mg.B!=null)msg.push(`본문 ${fmtN(snapPt(mg.B))}pt`);
   const textHeads=mg.heads.filter(h=>h.x1-h.x0>=3*(h.y1-h.y0));
-  if(textHeads.length){const pt=halfPt(median(textHeads.map(h=>h.y1-h.y0))/PT/0.975*(S.calPt||1)*yFix());sf('subt',pt,true);msg.push(`소제목 ${fmtN(pt)}pt`);
+  if(textHeads.length){const pt=halfPt(median(textHeads.map(h=>h.y1-h.y0))/PT/0.975*calK()*yFix());sf('subt',pt,true);msg.push(`소제목 ${fmtN(pt)}pt`);
     for(const h of textHeads)S.roleBoxes.push({...h,label:`소제목 ${fmtN(pt)}pt`,color:'#d6006e'})}
   if(mg.notes.length){const pt=snapPt(median(mg.notes.map(h=>h.pt)));sf('note',pt,true);msg.push(`주석 ${fmtN(pt)}pt`);
     S.roleBoxes.push({x0:Math.min(...mg.notes.map(n=>n.x0)),x1:Math.max(...mg.notes.map(n=>n.x1)),y0:mg.notes[0].y0,y1:mg.notes[mg.notes.length-1].y1,label:`주석 ${fmtN(pt)}pt`,color:'#008a8a'})}
@@ -1376,7 +1380,7 @@ function sizeFromRect(id,r){
   if(!good.length){toast('그 안에서 글자를 찾지 못했습니다. 글자 한 줄이 들어가게 다시 감싸 주세요');return}
   const hs=good.map(([a,b])=>(b-a+1)/res).sort((a,b)=>a-b),h=hs[Math.floor((hs.length-1)/2)],w=(bx-ax+1)/res;
   const digits=w<=Math.min(9,1.8*h)&&good.length===1; // 두 글자 이상의 한글(폭이 높이의 2배쯤)은 숫자로 보지 않는다 // 짧은 숫자·기호(1-1, & 등)는 한글보다 낮으므로 숫자 비율로 환산
-  const pt=snapPt(digits?h/PT/PN_K:h/PT/BAND_K*(S.calPt||1));
+  const pt=snapPt(digits?h/PT/PN_K:h/PT/BAND_K*calK());
   setField(id,pt,false);ovSet(id);
   S.roleBoxes=(S.roleBoxes||[]).filter(b=>!(b.label||'').startsWith(names[id]));
   S.roleBoxes.push({x0:ax/res,x1:(bx+1)/res,y0:(y0+good[0][0])/res,y1:(y0+good[good.length-1][1]+1)/res,label:`${names[id]} ${fmtN(pt)}pt (직접)`,color:colors[id]});
@@ -2113,7 +2117,7 @@ function fixTrack(){
 /* ---------- 글자 겹쳐 맞추기: 본문 글줄을 비교 글꼴로 다시 그려 원본과 가장 잘 겹치는 크기·자간을 고른다 ---------- */
 const fitFonts={};
 async function fitFont(){
-  const id=trackAdv()<1?'notoserif':'myungjo';if(fitFonts[id])return fitFonts[id];
+  const id=refId();if(fitFonts[id])return fitFonts[id];
   const r=await fetch('/api/font?id='+id);
   if(r.status===404)throw new Error('이 PC에서 비교 글꼴 파일을 찾지 못했습니다');
   if(!r.ok||/html|json/.test(r.headers.get('content-type')||''))throw new Error('프로그램 창(run-windows.bat)을 껐다가 다시 켜 주세요');
@@ -2335,8 +2339,11 @@ $('file').onchange=e=>{const fs=[...e.target.files];e.target.value='';openFiles(
   grp('글자 크기 · 행간 · 자간');
   one('fs','글자 크기 (pt)','U',pick('지정','sz_fs',null,'본문 글자 한 줄을 네모로 감싸세요'));
   one('lh','행간 (pt)','V',pick('지정','ruler','lh','두 줄의 같은 위치(기준선) 두 곳을 차례로 클릭하세요'));
-  const ref=el('<select id="trackRef" title="자간은 글꼴의 글자 폭에 따라 달라집니다. InDesign에서 비교할 글꼴을 고르세요"><option value="1">Adobe 명조 기준</option><option value="0.966">본명조(Noto Serif CJK) 기준</option></select>');
-  ref.onchange=()=>{S.typeFit=null;$('fitOut').textContent='';if(S.pages.length>1)fixTrack();else if(S.pm){const sz=S.ov.fs||pickSize(S.pm.raw,S.pm.pitch);if(!$('fs').dataset.manual)setField('fs',sz,true);if(!S.ov.track)setField('track',trackOf(S.pm.pitch,sz),true)}};
+  const ref=el('<select id="trackRef" title="자간은 글꼴의 글자 폭에 따라 달라집니다. InDesign에서 비교할 글꼴을 고르세요"><option value="myungjo">Adobe 명조 기준</option><option value="notoserif">본명조(Noto Serif CJK) 기준</option><option value="notosans">노토산스(Noto Sans CJK) 기준</option></select>');
+  let inkWas=1;
+  ref.onchange=()=>{S.typeFit=null;$('fitOut').textContent='';const ink=REF[refId()].ink,redo=ink!==inkWas;inkWas=ink;
+    if(redo&&S.img){ /* 글자 높이가 다른 글꼴로 바뀌면 크기부터 다시 잰다 */ if(S.pages.length>1)remeasureAll();else runAuto();return}
+    if(S.pages.length>1)fixTrack();else if(S.pm){const sz=S.ov.fs||pickSize(S.pm.raw,S.pm.pitch);if(!$('fs').dataset.manual)setField('fs',sz,true);if(!S.ov.track)setField('track',trackOf(S.pm.pitch,sz),true)}};
   const trackRow=one('track','자간','W',ref);
   const fitRow=el('<div class="mf"><button type="button" class="sm" id="btnFit" title="본문 글줄을 AI가 읽고, 비교 글꼴로 다시 그려 원본에 겹쳐 크기·자간을 잽니다 (유료, 키 필요)">글자 겹쳐 맞추기 (AI)</button><div id="fitOut" style="font-size:12px;color:var(--mute);margin-top:4px"></div></div>');
   trackRow.after(fitRow);fitRow.querySelector('#btnFit').onclick=()=>runFit();
