@@ -341,8 +341,8 @@ function layout(keep){
   const W=$('wrap').clientWidth||600,H=Math.max(420,window.innerHeight-170);
   $('wrap').style.height=H+'px';
   cv.style.width=W+'px';cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
-  S.viewW=W;S.viewH=H;S.fit=Math.min(W/S.iw,H/S.ih,1.6);
-  if(!keep||S.zoom==null){S.zoom=1;S.vs=S.fit;S.tx=(W-S.iw*S.vs)/2;S.ty=(H-S.ih*S.vs)/2}
+  S.viewW=W;S.viewH=H;const TOP=72;S.fit=Math.min(W/S.iw,(H-TOP-6)/S.ih,1.6);
+  if(!keep||S.zoom==null){S.zoom=1;S.vs=S.fit;S.tx=(W-S.iw*S.vs)/2;S.ty=TOP+(H-TOP-S.ih*S.vs)/2}
   else S.vs=S.fit*S.zoom;
   updateZoomLabel();
 }
@@ -1214,7 +1214,7 @@ function draw(){
   // 면주·쪽번호 후보
   ctx.strokeStyle='#8a3fd6';ctx.fillStyle='#8a3fd6';ctx.lineWidth=1.5*px;ctx.setLineDash([4*px,3*px]);
   for(const c of S.cands){ctx.strokeRect(X(c.x0)-2*px,Y(c.y0)-2*px,(c.x1-c.x0)*ppm().x+4*px,(c.y1-c.y0)*ppm().y+4*px);
-    if(c.label)ctx.fillText(c.label,Math.min(X(c.x0),P.x+P.w-250*px),Y(c.y0)-5*px)}
+    const lb=candLabel(c);if(lb)ctx.fillText(lb,Math.min(X(c.x0),P.x+P.w-250*px),Y(c.y0)-5*px)}
   for(const b of (S.roleBoxes||[])){ctx.strokeStyle=b.color;ctx.fillStyle=b.color;
     ctx.strokeRect(X(b.x0)-2*px,Y(b.y0)-2*px,(b.x1-b.x0)*ppm().x+4*px,(b.y1-b.y0)*ppm().y+4*px);ctx.fillText(b.label,X(b.x0),Y(b.y0)-5*px)}
   if(S.selLine){const b=S.selLine;ctx.setLineDash([]);ctx.strokeStyle='#d6a000';ctx.lineWidth=2.5*px;
@@ -1375,12 +1375,23 @@ function sizeFromRect(id,r){
   const good=runs.filter(([a,b])=>(b-a+1)/res>=0.8);
   if(!good.length){toast('그 안에서 글자를 찾지 못했습니다. 글자 한 줄이 들어가게 다시 감싸 주세요');return}
   const hs=good.map(([a,b])=>(b-a+1)/res).sort((a,b)=>a-b),h=hs[Math.floor((hs.length-1)/2)],w=(bx-ax+1)/res;
-  const digits=w<=9&&good.length===1; // 짧은 숫자·기호(1-1, & 등)는 한글보다 낮으므로 숫자 비율로 환산
+  const digits=w<=Math.min(9,1.8*h)&&good.length===1; // 두 글자 이상의 한글(폭이 높이의 2배쯤)은 숫자로 보지 않는다 // 짧은 숫자·기호(1-1, & 등)는 한글보다 낮으므로 숫자 비율로 환산
   const pt=snapPt(digits?h/PT/PN_K:h/PT/BAND_K*(S.calPt||1));
   setField(id,pt,false);ovSet(id);
   S.roleBoxes=(S.roleBoxes||[]).filter(b=>!(b.label||'').startsWith(names[id]));
   S.roleBoxes.push({x0:ax/res,x1:(bx+1)/res,y0:(y0+good[0][0])/res,y1:(y0+good[good.length-1][1]+1)/res,label:`${names[id]} ${fmtN(pt)}pt (직접)`,color:colors[id]});
   draw();toast(`${names[id]} = ${fmtN(pt)}pt (글자 높이 ${fmtN(+h.toFixed(2))}mm${digits?' · 숫자 기준':''})`);
+}
+function candLabel(c){
+  if(c.kind==='run'&&S.ov.run!=null)return S.ov.run===''||!c.label?'':`면주 ${fmtN(S.ov.run)}pt (책 공통)`;
+  if(c.kind==='pn'&&S.pnBookManual){const v=getF('pnSize');return v==null?'':`쪽번호 ${fmtN(v)}pt (책 공통)`}
+  return c.label;
+}
+// 쪽을 넘겨도 쪽번호 상자와 좌표가 유지되게
+function restorePn(){
+  if(S.pnBookManual){if(!S.pnBox)return;const R=S.side==='R',x=getF(R?'pnRX':'pnLX'),y=getF(R?'pnRY':'pnLY');if(x!=null&&y!=null)S.pn={x,y,...S.pnBox};return}
+  if(getF('pnLX')!=null||getF('pnRX')!=null)return;
+  const c=(S.cands||[]).find(c=>c.kind==='pn')||S.pages.flatMap(p=>p.side===S.side?(p.cands||[]):[]).find(c=>c.kind==='pn');if(c)autoPn(c);
 }
 function autoPn(c){
   const r=ppm();setPn({x:X(c.x0),y:Y(c.y0),w:(c.x1-c.x0)*r.x,h:(c.y1-c.y0)*r.y},true);
@@ -1397,8 +1408,10 @@ function snapInk(r){
   if(b<0)return r;
   return {x:a/res,y:c/res,w:(b-a+1)/res,h:(d-c+1)/res};
 }
-function setPn(q,auto){S.pnManual=!auto;if(!auto)S.pnBookManual=true;
+function setPn(q,auto){
   const m0=mmOf({x:q.x,y:q.y}),t=snapInk({x:m0.x,y:m0.y,w:q.w/ppm().x,h:q.h/ppm().y});
+  if(!auto&&t.h<1){draw();toast('너무 작게 잡혔습니다 — 쪽번호 숫자 전체가 들어가게 다시 감싸 주세요');return}
+  S.pnManual=!auto;if(!auto)S.pnBookManual=true;S.pnBox={w:t.w,h:t.h};
   const m={x:t.x,y:t.y},w=t.w,h=t.h;
   const X1=Math.round(m.x*10)/10,Y1=Math.round(m.y*10)/10;
   S.pn={x:X1,y:Y1,w,h};
@@ -1406,7 +1419,7 @@ function setPn(q,auto){S.pnManual=!auto;if(!auto)S.pnBookManual=true;
   if(R){setField('pnRX',X1);setField('pnRY',Y1);if(mir){setField('pnLX',Xm);setField('pnLY',Y1)}}
   else{setField('pnLX',X1);setField('pnLY',Y1);if(mir){setField('pnRX',Xm);setField('pnRY',Y1)}}
   if(!auto){setField('pnSize',snapPt(h/PT/PN_K),false);ovSet('pnSize')}
-  else if(!getF('pnSize')||$('pnSize').classList.contains('auto'))setField('pnSize',snapPt(h/PT/PN_K),true);
+  else if(S.ov.pnSize==null&&(!getF('pnSize')||$('pnSize').classList.contains('auto')))setField('pnSize',snapPt(h/PT/PN_K),true);
   const xc=X1+w/2,yc=m.y+h/2;
   if(S.crop){$('pnV').value='';$('pnH').value=''}
   else{$('pnV').value=yc<S.H/3?'상단':yc>S.H*2/3?'하단':'중앙';
@@ -1882,7 +1895,7 @@ async function openPage(i){
   for(const id of ['mT','mB','mIn','mOut'])$(id).placeholder=unmeasurable(id)?'측정 안 함':'';
   S.g={...e.g};S.rawG=e.rawG;S.cands=e.cands||[];S.cols=e.cols||[];S.roleBoxes=e.roleBoxes||[];S.lineInfos=e.lineInfos||null;S.bodyRows=e.bodyRows||null;S.bodyB=e.bodyB;S.pm=e.pm||null;S.pitch=S.pm?S.pm.pitch:null;S.selLine=null;S.pn=null;
   S.mPrev=curMargins();
-  layout();checkAspect();draw();renderPages();hint(`쪽 목록 ${i+1}번을 열었습니다. 고치고 나면 "이 쪽을 목록에 저장"(또는 다른 쪽을 열면 자동 저장).`);
+  layout();checkAspect();restorePn();draw();renderPages();hint(`쪽 목록 ${i+1}번을 열었습니다. 고치고 나면 "이 쪽을 목록에 저장"(또는 다른 쪽을 열면 자동 저장).`);
 }
 function renderPages(){
   const box=$('pageList');box.innerHTML='';
@@ -2413,7 +2426,7 @@ button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 #hint{font-size:12px;color:var(--mute);margin-top:8px;min-height:0}
 #sumBar{display:none!important}
 #toolbar{margin-bottom:8px;gap:6px}
-#modeBar{background:color-mix(in srgb,var(--card) 94%,transparent);border-radius:10px;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
+#modeBar{pointer-events:none;background:color-mix(in srgb,var(--card) 94%,transparent);border-radius:10px;font-size:12px;box-shadow:0 1px 6px rgba(0,0,0,.08)}
 #wrap{border-radius:12px;border-color:var(--line)}
 .pncand{display:flex;align-items:center;justify-content:space-between;gap:8px;background:color-mix(in srgb,var(--acc) 8%,var(--card));border:1px solid color-mix(in srgb,var(--acc) 35%,var(--line));border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.4}
 .pnbtns{display:flex;gap:5px;flex-shrink:0}
