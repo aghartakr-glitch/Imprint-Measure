@@ -867,26 +867,36 @@ function inkHeight(m,x0,x1,y0,y1){
   let a=0;while(a<rows.length&&rows[a]<0.1)a++;let b=rows.length-1;while(b>0&&rows[b]<0.1)b--;
   return b>a?b-a-1+Math.min(1,rows[a]/0.6)+Math.min(1,rows[b]/0.6):0;
 }
+function pickSize(raw,pitch){
+  const ok=[];for(let c=Math.ceil((raw-0.45)*2)/2;c<=raw+0.45;c+=0.5){const t=(pitch/c-1)*1000;if(t>=-80&&t<=15)ok.push(c)}
+  if(ok.length)return ok.sort((a,b)=>Math.abs(a-raw)-Math.abs(b-raw))[0];
+  return Math.abs(raw-Math.round(raw))<=0.35?Math.round(raw):Math.round(raw*2)/2;
+}
 // 한글 본문: 크기 = 글줄 잉크 높이 ÷ 0.97, 글자 간격(피치) = 세로 방향 잉크의 자기상관 → 자간 = 피치/크기 − 1
 // (한글 폭이 1em인 글꼴 기준. 폭이 좁게 설계된 글꼴은 그만큼 음수 쪽으로 나온다)
 function hangulMetrics(m){
   if(!m)return null;
   let li=(S.lineInfos||[]).filter(l=>l.role==='body');if(li.length<3)return null;
   const mw=Math.max(...li.map(l=>l.x1-l.x0));li=li.filter(l=>l.x1-l.x0>=0.6*mw);if(li.length<3)return null;
-  const hs=[],ac=new Float64Array(200);
+  const hs=[],ac=new Float64Array(200),ed=new Float64Array(200);
   for(const L of li){const x0=Math.floor(L.x0*m.res),x1=Math.ceil(L.x1*m.res),y0=Math.floor(L.y0*m.res),y1=Math.ceil(L.y1*m.res);
     const ht=inkHeight(m,x0,x1,y0-2,y1+2);if(!ht)continue;hs.push(ht);
     const col=[];for(let X=x0;X<=x1;X++){let v=0;for(let Y=y0-1;Y<=y1+1;Y++)v+=m.dk(X,Y);col.push(v)}
     const mean=col.reduce((a,b)=>a+b,0)/col.length,q=col.map(v=>v-mean);
-    for(let l=1;l<Math.min(199,q.length>>1);l++){let t=0;for(let j=0;j+l<q.length;j++)t+=q[j]*q[j+l];ac[l]+=t/(q.length-l)}}
+    const dq=col.map((v,i)=>i>0&&i+1<col.length?(col[i+1]-col[i-1])/2:0);
+    for(let l=1;l<Math.min(199,q.length>>1);l++){let t=0,u=0;for(let j=0;j+l<q.length;j++){t+=q[j]*q[j+l];u+=dq[j]*dq[j+l]}ac[l]+=t/(q.length-l);ed[l]+=u/(q.length-l)}}
   if(hs.length<3)return null;hs.sort((a,b)=>a-b);const ht=hs[hs.length>>1];
   let pk=-1;for(let l=Math.max(2,Math.floor(ht*0.75));l<=Math.min(197,Math.ceil(ht*1.12));l++)if(ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]&&(pk<0||ac[l]>ac[pk]))pk=l;
   if(pk<0||!(ac[1]>0)||ac[pk]/ac[1]<0.3)return null; // 한글처럼 일정한 글자 폭이 안 보이면 판단하지 않는다
-  const a=ac[pk-1],b=ac[pk],c=ac[pk+1],den=a-2*b+c,pitch=(pk+(den?0.5*(a-c)/den:0))/m.res/PT;
-  const raw=ht/m.res/PT/0.975*(S.calPt||1),size=Math.abs(raw-Math.round(raw))<=0.35?Math.round(raw):Math.round(raw*2)/2,track=Math.round((pitch/(S.ov.fs||size)-1)*200)*5;
+  let ek=-1;for(let l=Math.max(2,pk-2);l<=Math.min(197,pk+2);l++)if(ed[l]>=ed[l-1]&&ed[l]>=ed[l+1]&&(ek<0||ed[l]>ed[ek]))ek=l;
+  const peak=(v,k)=>{const a=v[k-1],b=v[k],c=v[k+1],den=a-2*b+c;return (k+(den?0.5*(a-c)/den:0))/m.res/PT};
+  const pa=peak(ac,pk),pe=ek<0?null:peak(ed,ek),em=ht/m.res/PT;
+  // 획 가장자리 방식이 잉크량 방식과 크게 다르면(1.6% 넘게) 믿지 않고, 잉크량 값에서 알려진 치우침(0.8%)을 뺀다
+  const pitch=pe!=null&&Math.abs(pe-pa)<=0.016*em?pe:pa-0.008*em;
+  const raw=ht/m.res/PT/0.975*(S.calPt||1),size=pickSize(raw,pitch),track=Math.round((pitch/(S.ov.fs||size)-1)*200)*5;
   const tops=li.map(l=>l.y0).sort((a,b)=>a-b),df=[];for(let i=1;i<tops.length;i++){const v=(tops[i]-tops[i-1])/PT;if(v>size*1.1&&v<size*2.8)df.push(v)}
   df.sort((a,b)=>a-b);const lh=df.length>=3?Math.round(df[df.length>>1]*2)/2:null;
-  return track<-150||track>100?null:{size,track,lh,pitch};
+  return track<-150||track>100?null:{size,track,lh,pitch,n:li.length};
 }
 // 아래·위 끝 줄이 "8  트렌드 코리아"처럼 숫자+면주면 바깥쪽 끝의 짧은 덩어리를 쪽번호로 갈라낸다
 function footerSplit(m){
@@ -960,7 +970,7 @@ function runAuto(){
   S.pnCandInfo=pnc?{pt:pnc.pnPt}:null;if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
   typo(m);
   if(mg.B!=null&&!S.pdfPt)sf('fs',snapPt(mg.B),true);
-  const hm=S.pdfPt?null:hangulMetrics(im);S.pitch=hm?hm.pitch:null;
+  const hm=S.pdfPt?null:hangulMetrics(im);S.pitch=hm?hm.pitch:null;S.pm=hm?{pitch:hm.pitch,n:hm.n}:null;
   if(hm){sf('fs',hm.size,true);sf('track',hm.track,true);if(hm.lh&&Math.abs(hm.lh-(getF('lh')||0))>2)sf('lh',hm.lh,true);msg[0]=`본문 ${fmtN(hm.size)}pt · 자간 ${hm.track} (글자 간격 실측)`}
   const setAl=(k,v)=>{if(v&&(!mv(k)||$('m_'+k).classList.contains('auto')))setM(k,v,true)};
   setAl('bAlign',mg.align.body);setAl('nAlign',mg.align.note);setAl('tAlign',mg.align.head);
@@ -1814,7 +1824,7 @@ function snapshot(name,inc){
   const vals={};for(const[k]of AGG_KEYS)vals[k]=getF(k);
   const pdfPg=S.pdf&&!S.halfImg?S.pdfPageNo:null;
   return {name,inc:inc!==false,halfImg:!!S.halfImg,thumb:thumbOf(),img:pdfPg?null:S.img,doc:pdfPg?S.pdf:null,pdfPage:pdfPg,iw:S.iw,ih:S.ih,page:{...S.page},side:S.side,rawG:S.rawG,crop:S.crop,
-    manual:['subt','note','run','fs','pnSize'].filter(id=>$(id).dataset.manual),fmt:$('fmt').value,g:{...S.g},vals,cands:S.cands,cols:S.cols,roleBoxes:S.roleBoxes,lineInfos:S.lineInfos,bodyRows:S.bodyRows,bodyB:S.bodyB};
+    manual:['subt','note','run','fs','pnSize'].filter(id=>$(id).dataset.manual),fmt:$('fmt').value,g:{...S.g},vals,cands:S.cands,cols:S.cols,roleBoxes:S.roleBoxes,lineInfos:S.lineInfos,bodyRows:S.bodyRows,bodyB:S.bodyB,pm:S.pm};
 }
 function saveIfCur(){if(S.cur<0||!S.img||!S.pages[S.cur])return;const o=S.pages[S.cur];S.pages[S.cur]=Object.assign(snapshot(o.name,o.inc),{sideManual:o.sideManual})}
 function addCurrentNew(name){if(!S.img)return;saveIfCur();S.pages.push(snapshot(name,true));S.cur=S.pages.length-1;renderPages()}
@@ -1830,7 +1840,7 @@ async function openPage(i){
   setManual(e.manual);applyOv();
   {const g=bookGrid();if(g){setField('cols',g.n,true);setField('gutter',g.n>1&&g.G!=null?g.G:'',g.n>1&&S.manualG==null)}}
   for(const id of ['mT','mB','mIn','mOut'])$(id).placeholder=unmeasurable(id)?'측정 안 함':'';
-  S.g={...e.g};S.rawG=e.rawG;S.cands=e.cands||[];S.cols=e.cols||[];S.roleBoxes=e.roleBoxes||[];S.lineInfos=e.lineInfos||null;S.bodyRows=e.bodyRows||null;S.bodyB=e.bodyB;S.selLine=null;S.pn=null;
+  S.g={...e.g};S.rawG=e.rawG;S.cands=e.cands||[];S.cols=e.cols||[];S.roleBoxes=e.roleBoxes||[];S.lineInfos=e.lineInfos||null;S.bodyRows=e.bodyRows||null;S.bodyB=e.bodyB;S.pm=e.pm||null;S.pitch=S.pm?S.pm.pitch:null;S.selLine=null;S.pn=null;
   S.mPrev=curMargins();
   layout();checkAspect();draw();renderPages();hint(`쪽 목록 ${i+1}번을 열었습니다. 고치고 나면 "이 쪽을 목록에 저장"(또는 다른 쪽을 열면 자동 저장).`);
 }
@@ -1956,7 +1966,7 @@ async function batchImages(files){
 
 /* ---------- 입력 이벤트 ---------- */
 $('btnFile').onclick=()=>$('file').click();
-$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();if(fixOpeners()||S.sidesFixed)hint(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음(본문 치우침·쪽번호 위치 기준) · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다.`)}};$('btnRetypo').onclick=retypo;
+$('btnAuto').onclick=()=>{runAuto();if(S.cur>=0){saveIfCur();fixTrack();if(fixOpeners()||S.sidesFixed)hint(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음(본문 치우침·쪽번호 위치 기준) · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다.`)}};$('btnRetypo').onclick=retypo;
 const wrap=$('wrap');
 ['dragenter','dragover'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.add('drag')}));
 ['dragleave','drop'].forEach(n=>wrap.addEventListener(n,e=>{e.preventDefault();wrap.classList.remove('drag')}));
@@ -2035,12 +2045,19 @@ function fixOpeners(){
   if(done.size){S.mPrev=curMargins();renderPages();if(S.img)draw()}
   return done.size;
 }
+function fixTrack(){
+  if(S.ov.track!=null||S.pages.length<2)return;saveIfCur();
+  const a=S.pages.filter(p=>p.inc&&p.pm).flatMap(p=>Array(p.pm.n).fill(p.pm.pitch)).sort((x,y)=>x-y);if(!a.length)return;
+  const sizes=S.pages.filter(p=>p.inc).map(p=>p.vals.fs).filter(v=>v!=null),size=S.ov.fs||(sizes.length?median(sizes):null);if(!size)return;
+  const tr=Math.round((a[a.length>>1]/size-1)*200)*5;S.pages.forEach(p=>{p.vals.track=tr});
+  if(S.cur>=0)setField('track',tr,true);S.pitch=a[a.length>>1];renderAgg();
+}
 // 여러 장을 한꺼번에 던지면 모두 쪽 목록에 들어가고, 화면에서 ◀ ▶(또는 ← →)로 넘겨 본다
 async function openFiles(fs){
   fs=[...fs].filter(Boolean);if(!fs.length)return;
   if(fs.length>1&&fs.every(f=>!/pdf/i.test(f.type+f.name))){
     fs.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
-    const start=S.pages.length;await batchImages(fs);const nop=fixOpeners();if(S.pages.length>start)await openPage(start);
+    const start=S.pages.length;await batchImages(fs);const nop=fixOpeners();fixTrack();if(S.pages.length>start)await openPage(start);
     if(nop||S.sidesFixed)toast(`${S.sidesFixed?`왼쪽/오른쪽 ${S.sidesFixed}쪽 바로잡음 · `:''}상·하 여백은 글이 많은 쪽 기준으로 맞췄습니다`);
   }else loadFile(fs[0]);
 }
