@@ -131,7 +131,7 @@ details>summary{cursor:pointer;color:var(--mute);font-size:12px;margin-bottom:8p
       <label>자간</label><input id="track" type="number" step="1" placeholder="0"><label>소제목 pt</label><input id="subt" type="number" step="0.1">
       <label>면주 pt</label><input id="run" type="number" step="0.1"><label>주석 pt</label><input id="note" type="number" step="0.1">
     </div>
-    <p class="note">자간은 사진으로 잘 못 잽니다. 소제목·주석·면주·글자 크기가 틀리면 그 칸 옆의 "지정" 버튼으로 글자 한 줄을 네모로 감싸 다시 재세요. PDF는 글꼴 표를 쓰면 정확합니다.</p>
+    <p class="note">자간은 한글 본문이면 글자 간격으로 추정합니다(한글 폭 1em 글꼴 기준). 소제목·주석·면주·글자 크기가 틀리면 그 칸 옆의 "지정" 버튼으로 글자 한 줄을 네모로 감싸 다시 재세요. PDF는 글꼴 표를 쓰면 정확합니다.</p>
     <div class="row"><button id="btnEvidence" class="sm">측정 근거 복사 (어느 줄에서 나온 값인지)</button></div>
     <div id="rulerOut"></div>
   </div>
@@ -239,7 +239,7 @@ function setMode(m){S.mode=m;setTimeout(()=>{updateModeBar();if(S.img)draw()},0)
 
 /* ---------- 시트 열 정의 (A:AL) ---------- */
 const AGG_KEYS=[['mT','상 여백','mm',2],['mB','하 여백','mm',2],['mIn','안 여백','mm',2],['mOut','밖 여백','mm',2],['cols','열 구성','단',0],['gutter','열 간격','mm',1.5],
-  ['fs','글자','pt',0.75],['lh','행간','pt',0.75],['subt','소제목','pt',0.75],['note','주석','pt',0.75],['run','면주','pt',0.75],['pnSize','쪽번호','pt',0.75]];
+  ['fs','글자','pt',0.75],['lh','행간','pt',0.75],['subt','소제목','pt',0.75],['note','주석','pt',0.75],['run','면주','pt',0.75],['pnSize','쪽번호','pt',0.75],['track','자간','',15]];
 S.pages=[];S.cur=-1;
 const COLL=[];for(let i=1;i<=39;i++)COLL.push(i<=26?String.fromCharCode(64+i):'A'+String.fromCharCode(64+i-26));
 // 시트("Sulki and Min" 탭)에는 "이미지 링크" 열이 없어 A~AL 38칸이다. 안쪽 저장은 예전 기록과 맞도록 39칸을 유지하고, 복사할 때만 그 칸을 뺀다.
@@ -849,6 +849,65 @@ function rotateImg(deg){
   if(applyFmt()&&!S.aspectBad){runAuto();hint('사진을 '+deg+'° 돌려 다시 측정했습니다.'+(swapped?` 판형도 가로·세로를 맞바꿔 ${$('fmt').value}로 했습니다 — 시트에는 책의 원래 판형을 쓰세요.`:'')+' 아직 옆으로 누워 있으면 한 번 더 돌리세요.')}
   else hint('사진을 '+deg+'° 돌렸습니다. 판형 경고를 확인한 뒤 "자동 측정"을 누르세요.');
 }
+// 원본 해상도의 잉크 농도(0~1). 가장자리 픽셀의 옅은 정도까지 써서 높이·간격을 픽셀보다 세밀하게 잰다.
+function inkMap(){
+  const native=S.page.w/EW();if(!(native>=3.5))return null;
+  const res=Math.min(10,native),w=Math.round(EW()*res),h=Math.round(EH()*res),c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.imageSmoothingQuality='high';
+  x.drawImage(S.img,S.page.x,S.page.y,S.page.w,S.page.h,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Uint8Array(w*h),hist=new Uint32Array(256);
+  for(let i=0;i<w*h;i++){const v=(d[4*i]*299+d[4*i+1]*587+d[4*i+2]*114)/1000|0;g[i]=v;hist[v]++}
+  let bg=0;for(let v=1;v<256;v++)if(hist[v]>hist[bg])bg=v;
+  const D=Math.max(120,Math.max(bg,255-bg)-10);
+  return {res,w,h,dk:(X,Y)=>X<0||Y<0||X>=w||Y>=h?0:Math.min(1,Math.max(0,(Math.abs(g[Y*w+X]-bg)-10)/D))};
+}
+// x0..x1 범위 글줄의 잉크 높이(px). 첫·끝 행의 옅은 정도를 소수점으로 더한다.
+function inkHeight(m,x0,x1,y0,y1){
+  const rows=[];for(let Y=y0;Y<=y1;Y++){let v=0;for(let X=x0;X<=x1;X++)v=Math.max(v,m.dk(X,Y));rows.push(v)}
+  let a=0;while(a<rows.length&&rows[a]<0.1)a++;let b=rows.length-1;while(b>0&&rows[b]<0.1)b--;
+  return b>a?b-a-1+Math.min(1,rows[a]/0.6)+Math.min(1,rows[b]/0.6):0;
+}
+// 한글 본문: 크기 = 글줄 잉크 높이 ÷ 0.97, 글자 간격(피치) = 세로 방향 잉크의 자기상관 → 자간 = 피치/크기 − 1
+// (한글 폭이 1em인 글꼴 기준. 폭이 좁게 설계된 글꼴은 그만큼 음수 쪽으로 나온다)
+function hangulMetrics(m){
+  if(!m)return null;
+  let li=(S.lineInfos||[]).filter(l=>l.role==='body');if(li.length<3)return null;
+  const mw=Math.max(...li.map(l=>l.x1-l.x0));li=li.filter(l=>l.x1-l.x0>=0.6*mw);if(li.length<3)return null;
+  const hs=[],ac=new Float64Array(200);
+  for(const L of li){const x0=Math.floor(L.x0*m.res),x1=Math.ceil(L.x1*m.res),y0=Math.floor(L.y0*m.res),y1=Math.ceil(L.y1*m.res);
+    const ht=inkHeight(m,x0,x1,y0-2,y1+2);if(!ht)continue;hs.push(ht);
+    const col=[];for(let X=x0;X<=x1;X++){let v=0;for(let Y=y0-1;Y<=y1+1;Y++)v+=m.dk(X,Y);col.push(v)}
+    const mean=col.reduce((a,b)=>a+b,0)/col.length,q=col.map(v=>v-mean);
+    for(let l=1;l<Math.min(199,q.length>>1);l++){let t=0;for(let j=0;j+l<q.length;j++)t+=q[j]*q[j+l];ac[l]+=t/(q.length-l)}}
+  if(hs.length<3)return null;hs.sort((a,b)=>a-b);const ht=hs[hs.length>>1];
+  let pk=-1;for(let l=Math.max(2,Math.floor(ht*0.75));l<=Math.min(197,Math.ceil(ht*1.12));l++)if(ac[l]>=ac[l-1]&&ac[l]>=ac[l+1]&&(pk<0||ac[l]>ac[pk]))pk=l;
+  if(pk<0||!(ac[1]>0)||ac[pk]/ac[1]<0.3)return null; // 한글처럼 일정한 글자 폭이 안 보이면 판단하지 않는다
+  const a=ac[pk-1],b=ac[pk],c=ac[pk+1],den=a-2*b+c,pitch=(pk+(den?0.5*(a-c)/den:0))/m.res/PT;
+  const size=Math.round(ht/m.res/PT/0.975*(S.calPt||1)*2)/2,track=Math.round((pitch/size-1)*200)*5;
+  const tops=li.map(l=>l.y0).sort((a,b)=>a-b),df=[];for(let i=1;i<tops.length;i++){const v=(tops[i]-tops[i-1])/PT;if(v>size*1.1&&v<size*2.8)df.push(v)}
+  df.sort((a,b)=>a-b);const lh=df.length>=3?Math.round(df[df.length>>1]*2)/2:null;
+  return track<-150||track>100?null:{size,track,lh};
+}
+// 아래·위 끝 줄이 "8  트렌드 코리아"처럼 숫자+면주면 바깥쪽 끝의 짧은 덩어리를 쪽번호로 갈라낸다
+function footerSplit(m){
+  if(!m)return null;
+  const li=(S.lineInfos||[]).filter(l=>l.y0>=0.87*EH()||l.y1<=0.07*EH());if(!li.length)return null;
+  const L={x0:Math.min(...li.map(l=>l.x0)),x1:Math.max(...li.map(l=>l.x1)),y0:li[li.length-1].y0,y1:li[li.length-1].y1};
+  const x0=Math.floor(L.x0*m.res)-1,x1=Math.ceil(L.x1*m.res)+1,y0=Math.floor(L.y0*m.res)-3,y1=Math.ceil(L.y1*m.res)+3;
+  const ht=inkHeight(m,x0,x1,y0,y1);if(!ht)return null;
+  const segs=[];let s=-1,e=-1;
+  for(let X=x0;X<=x1;X++){let v=0;for(let Y=y0;Y<=y1;Y++)v=Math.max(v,m.dk(X,Y));
+    if(v>0.15){if(s<0)s=X;else if(X-e-1>=0.42*ht){segs.push([s,e]);s=X}e=X}}
+  if(s>=0)segs.push([s,e]);if(segs.length<2)return null;
+  const left=(L.x0+L.x1)/2<EW()/2,num=left?segs[0]:segs[segs.length-1],rest=left?segs.slice(1):segs.slice(0,-1);
+  if(num[1]-num[0]+1>2.6*ht)return null;
+  const box=(a,b)=>({x0:a/m.res,x1:(b+1)/m.res,y0:L.y0,y1:L.y1,role:'edge'});
+  const half=v=>Math.round(v*2)/2,nh=inkHeight(m,num[0],num[1],y0,y1),rh=inkHeight(m,rest[0][0],rest[rest.length-1][1],y0,y1);
+  const pnPt=half(nh/m.res/PT/0.73*(S.calPt||1)),runPt=half(rh/m.res/PT/0.91*(S.calPt||1));
+  if(pnPt<4.5||pnPt>20)return null;
+  return {L,pn:{...box(num[0],num[1]),pt:null,kind:'pn',pnPt,label:'쪽번호 후보 · 크기 '+fmtN(pnPt)+'pt (위치는 직접 지정)'},
+    run:{...box(rest[0][0],rest[rest.length-1][1]),pt:runPt,kind:'run',label:''}};
+}
 function runAuto(){
   if(!S.img){toast('먼저 파일을 열어주세요');return}
   if(!applyFmt()){toast('판형을 입력해주세요 (예: 150×210mm)');return}
@@ -862,7 +921,7 @@ function runAuto(){
   guidesToInputs(true);
   S.colInfo=mg.colInfo||null;S.blockLh=mg.fallback?mg.blockLh:null;S.blockFs=mg.fallback?mg.blockFs:null;
   S.cands=mg.cands;S.bodyRows=mg.bodyRows;S.bodyB=mg.B;S.lineInfos=mg.lineInfos;S.selLine=null;S.roleBoxes=[];
-  for(const id of ['subt','note','run','fs','pnSize'])if(!$(id).dataset.manual)setField(id,'',false); // 이전 지면의 자동값 제거
+  for(const id of ['subt','note','run','fs','pnSize','track'])if(!$(id).dataset.manual)setField(id,'',false); // 이전 지면의 자동값 제거
   const msg=[],sf=(id,v,a)=>{if(!$(id).dataset.manual)setField(id,v,a)};
   if(mg.B!=null)msg.push(`본문 ${fmtN(snapPt(mg.B))}pt`);
   if(mg.heads.length){const pt=snapPt(median(mg.heads.map(h=>h.pt)));sf('subt',pt,true);msg.push(`소제목 ${fmtN(pt)}pt`);
@@ -872,6 +931,8 @@ function runAuto(){
   // 본문 밖 가장자리 줄: 글자 3개 이하 폭(숫자만 있는 줄)은 쪽번호 후보, 그보다 길면 면주 후보
   for(const c of mg.cands){const em=(c.pt||10)*PT;c.kind=(c.c&&c.c.edgeKind)||((c.x1-c.x0)<=3.2*em?'pn':'run');
     if(c.kind==='pn'){c.pnPt=snapPt((c.y1-c.y0)/PT/PN_K);c.label=`쪽번호 후보 · 크기 ${fmtN(c.pnPt)}pt (위치는 직접 지정)`}else c.label=''}
+  const im=inkMap(),ft=footerSplit(im);
+  if(ft)mg.cands=S.cands=[...mg.cands.filter(c=>c.y1<ft.L.y0||c.y0>ft.L.y1),ft.pn,ft.run];
   const runs=mg.cands.filter(c=>c.kind==='run');
   if(runs.length){
     const c=[...runs].sort((a,b)=>(b.x1-b.x0)-(a.x1-a.x0))[0];
@@ -893,12 +954,14 @@ function runAuto(){
   // 큰 장식 쪽번호가 있으면 그것을 우선 후보로: 숫자 높이 ÷ 0.72(자릿수 높이 비율)
   if(mg.bigPn&&!vpn){const b=mg.bigPn,pt=snapPt((b.y1-b.y0)/PT/PN_K);
     mg.cands.unshift({x0:b.x0,x1:b.x1,y0:b.y0,y1:b.y1,pt:null,role:'edge',kind:'pn',pnPt:pt,label:`큰 쪽번호 후보 · 크기 ${fmtN(pt)}pt (위치는 직접 지정)`})}
-  const pnOk=c=>c.kind==='pn'&&c.pnPt>=4.5&&c.pnPt<=60&&(c.pt===null||c.y0>=0.9*EH()||c.y1<=0.07*EH());
+  const pnOk=c=>c.kind==='pn'&&c.pnPt>=4.5&&c.pnPt<=60&&(c.pt===null||c.y0>=0.87*EH()||c.y1<=0.07*EH());
   const pnc=mg.cands.filter(pnOk).sort((a,b)=>b.y0-a.y0)[0];
   mg.cands.forEach(c=>{if(c.kind==='pn'&&!pnOk(c))c.kind='run',c.label=''});
   S.pnCandInfo=pnc?{pt:pnc.pnPt}:null;if(pnc){sf('pnSize',pnc.pnPt,true);msg.push(`쪽번호 ${fmtN(pnc.pnPt)}pt (면주 아님)`);if(!S.pnBookManual)autoPn(pnc)}
   typo(m);
   if(mg.B!=null&&!S.pdfPt)sf('fs',snapPt(mg.B),true);
+  const hm=S.pdfPt?null:hangulMetrics(im);
+  if(hm){sf('fs',hm.size,true);sf('track',hm.track,true);if(hm.lh&&Math.abs(hm.lh-(getF('lh')||0))>2)sf('lh',hm.lh,true);msg[0]=`본문 ${fmtN(hm.size)}pt · 자간 ${hm.track} (글자 간격 실측)`}
   const setAl=(k,v)=>{if(v&&(!mv(k)||$('m_'+k).classList.contains('auto')))setM(k,v,true)};
   setAl('bAlign',mg.align.body);setAl('nAlign',mg.align.note);setAl('tAlign',mg.align.head);
   if(mg.align.body)msg.push('본문 '+mg.align.body);
@@ -1914,10 +1977,11 @@ function fixSides(){
   const W=S.W;
   const inf=S.pages.map(p=>{const raw=p.rawG,nb=(p.lineInfos||[]).filter(l=>l.role==='body').length;
     const d=raw&&raw.l!=null&&raw.r!=null&&nb>=4?raw.l-raw.r:null;
-    const H=S.H,pns=(p.cands||[]).filter(c=>c.kind==='pn'&&(c.x1-c.x0)<=12&&(c.y0>=0.9*H||c.y1<=0.07*H)&&Math.abs((c.x0+c.x1)/2-W/2)>0.12*W);
-    const pn=pns.sort((a,b)=>b.y0-a.y0)[0],pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
+    const H=S.H,pns=(p.cands||[]).filter(c=>c.kind==='pn'&&(c.x1-c.x0)<=12&&(c.y0>=0.87*H||c.y1<=0.07*H)&&Math.abs((c.x0+c.x1)/2-W/2)>0.12*W);
+    const pn=pns.sort((a,b)=>b.y0-a.y0)[0];
+    const pr=pn?((pn.x0+pn.x1)/2>W/2?'R':'L'):null;
     return {d,pr,man:!!p.sideManual}});
-  const A=[],B=[];inf.forEach((x,i)=>{if(x.d==null||Math.abs(x.d)<=2)return;(x.d>0?A:B).push(i)});
+  const A=[],B=[];inf.forEach((x,i)=>{const r=S.pages[i].rawG;if(x.d==null||Math.abs(x.d)<=2||r.l<3||r.r<3)return;(x.d>0?A:B).push(i)});
   if(!A.length||!B.length)return 0;
   let vote=0;
   for(const i of A){if(inf[i].pr==='R')vote++;else if(inf[i].pr==='L')vote--}
@@ -1946,7 +2010,7 @@ function fixSides(){
        if(sj&&fj!=null&&Math.abs(f-fj)<=3){want.set(i,sj);break}}})}
   let n=0;for(const[i,s]of want){if(inf[i].man||S.pages[i].side===s)continue;setPageSide(i,s);n++}
   // 도판 등으로 좌우가 엉터리로 잡힌 쪽(전면 이미지 등)은 책 기준 안·밖을 쓴다
-  if(mi!=null&&mo!=null)S.pages.forEach((p,i)=>{const r=p.rawG;if(!r||inf[i].man||(r.l+r.r)>=5)return;
+  if(mi!=null&&mo!=null)S.pages.forEach((p,i)=>{const r=p.rawG;if(!r||inf[i].man||(r.l>=3&&r.r>=3))return;
     const o=S.ovM||{},Rr=p.side==='R',vi=o.mIn!=null?o.mIn:mi,vo=o.mOut!=null?o.mOut:mo,l=Rr?vi:vo,rr=Rr?vo:vi;
     p.g={...p.g,l,r:rr};p.vals.mIn=rnd(vi);p.vals.mOut=rnd(vo);
     if(i===S.cur){S.g={...S.g,l,r:rr};guidesToInputs(true);draw()}n++});
